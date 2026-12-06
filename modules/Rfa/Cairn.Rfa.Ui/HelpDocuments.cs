@@ -142,7 +142,7 @@ public static class HelpDocuments
             + "ticked. Save As on the tab writes the converted mesh too, never over the file the tab was read from. In a "
             + "packfile, select meshes and use Convert meshes and animations… (right-click, or the Packfile menu) to convert "
             + "them all as one undo step, with a report. File › Convert to also offers glTF (.gltf or .glb), with the textures "
-            + "as PNG; a Red Faction II mesh keeps its own texture names there."));
+            + "as PNG or TGA (always PNG inside a .glb); a Red Faction II mesh keeps its own texture names there."));
         Add(document, Heading2("What the conversion does"));
         Add(document, Body(
             "Exporter meshes convert the way the game's mesh compiler did: one smooth normal per position, each triangle's "

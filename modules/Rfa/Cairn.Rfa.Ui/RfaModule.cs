@@ -253,7 +253,7 @@ public sealed class RfaModule : ModuleBase, IAssetPreviewProvider, IArchiveBatch
                 "Convert to the PC format the game loads, with a report of what was approximated: into its packfile, next to it or into a folder", true));
         }
         // Converting a legacy mesh approximates it, so its glTF is lossy too; an RFA clip or mesh round-trips.
-        targets.Add(new(".gltf", "glTF (.gltf + .bin)", $"Export {what} as glTF with its textures as PNG files (the export window)", legacy));
+        targets.Add(new(".gltf", "glTF (.gltf + .bin)", $"Export {what} as glTF with its textures as PNG or TGA files (the export window)", legacy));
         targets.Add(new(".glb", "glTF binary (.glb)", $"Export {what} as one .glb file with the textures inside (the export window)", legacy));
         // One LOD in its static pose: other LODs, a skeleton and weights stay behind (Cairn's metadata lines keep the rest).
         if (IsMeshName(sourceName))
@@ -298,7 +298,7 @@ public sealed class RfaModule : ModuleBase, IAssetPreviewProvider, IArchiveBatch
             character
                 ? new(".v3c", "Character mesh (.v3c) and clip (.rfa)", $"Convert to the character mesh and its animation as one looping clip ({clip}) the PC game loads, with its textures and a report of what was approximated: into its packfile, next to it or into a folder", true)
                 : new(".v3m", "Static mesh (.v3m)", "Convert to the static mesh the PC game loads, with its textures and a report of what was approximated: into its packfile, next to it or into a folder", true),
-            new(".gltf", "glTF (.gltf + .bin)", "Export the converted mesh as glTF with its textures as PNG files (the export window)", true),
+            new(".gltf", "glTF (.gltf + .bin)", "Export the converted mesh as glTF with its textures as PNG or TGA files (the export window)", true),
             new(".glb", "glTF binary (.glb)", "Export the converted mesh as one .glb file with the textures inside (the export window)", true),
             new(".obj", "Wavefront OBJ (.obj + .mtl)", "Export the converted mesh in its bind pose as OBJ with a .mtl and PNG textures (the export window)", true),
         ];

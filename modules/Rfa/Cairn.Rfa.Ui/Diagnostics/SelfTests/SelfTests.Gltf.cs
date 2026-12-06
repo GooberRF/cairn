@@ -44,6 +44,20 @@ internal static class GltfSelfTests
 
             await GltfScreens.RoundTripAsync(model, meshDoc, temp, ["ult2_walk", "ult2_stand", "ult2_run"], ctx.Log, ctx.Check, closeImports: true);
 
+            // Textures as TGA: a .gltf gets .tga files beside it; a .glb holds PNG whatever the choice.
+            var tga = new GltfExportViewModel(model, meshDoc) { TextureFormatIndex = 1, OutputPath = Path.Combine(temp, "tga", "guard.gltf") };
+            tga.IsGlb = true;
+            ctx.Check(tga.TextureFormat == GltfTextureFormat.Png && !tga.CanChooseTextureFormat, "gltf: a .glb holds PNG textures and the format is not offered");
+            tga.IsGlb = false;
+            ctx.Check(tga.TextureFormat == GltfTextureFormat.Tga && tga.FilesText.Contains("TGA", StringComparison.Ordinal), $"gltf: TGA is chosen for a .gltf ({tga.FilesText})");
+            if (tga.CanIncludeTextures && await tga.ExportAsync() is { } written)
+            {
+                var images = tga.LastFiles.Where(f => !f.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase) && !f.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)).ToList();
+                ctx.Check(images.Count == written.Document.Images.Count && images.Count > 0 && images.All(f => f.EndsWith(".tga", StringComparison.OrdinalIgnoreCase) && File.Exists(f)),
+                    $"gltf: the textures are written as TGA files ({string.Join(", ", images.Select(Path.GetFileName))})");
+            }
+            else ctx.Log("selftest gltf: the TGA export was left out (no textures found)");
+
             // A pre-flight error blocks Import.
             var errors = new GltfMeshImportViewModel(model, Path.Combine(temp, "pre-flight-errors.gltf"), GltfScreens.ErrorDocument(meshDoc.Current));
             await errors.SettleAsync();

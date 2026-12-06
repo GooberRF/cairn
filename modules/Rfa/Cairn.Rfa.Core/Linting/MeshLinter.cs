@@ -172,6 +172,16 @@ public static class MeshLinter
                     $"Submesh {si} ('{UserText.Printable(sub.Name.Text)}') has {sub.Lods.Length} levels of detail; the engine holds 1 to {MeshRules.MaxLods}.",
                     sub.Lods.Length < 1 ? "Add the geometry back (re-export)." : $"Remove detail levels beyond the {MeshRules.MaxLods} most detailed.", subAt));
             }
+            string inverted = string.Concat(
+                sub.AabbMin.X > sub.AabbMax.X ? "X" : "", sub.AabbMin.Y > sub.AabbMax.Y ? "Y" : "", sub.AabbMin.Z > sub.AabbMax.Z ? "Z" : "");
+            if (inverted.Length > 0)
+            {
+                results.Add(Make(MeshRules.InvertedBounds,
+                    $"Submesh {si} ('{UserText.Printable(sub.Name.Text)}')'s bounding box has its minimum above its maximum on {string.Join(", ", inverted.ToCharArray())}. "
+                    + "Every stock mesh stores the box of its vertices; an inside-out box usually means the exporter mirrored the mesh after measuring it.",
+                    "Swap the box's corners so each minimum is below its maximum (re-export after checking the exporter's axis settings).",
+                    subAt, MeshFixes.OrderBounds(si)));
+            }
             for (int d = 1; d < sub.LodDistances.Length; d++)
             {
                 if (!(sub.LodDistances[d] > sub.LodDistances[d - 1]))
@@ -201,6 +211,7 @@ public static class MeshLinter
                 }
                 CheckTextures(results, lod, si, li, context);
                 CheckPropPoints(results, mesh, lod, si, li, boneCount);
+                CheckPlanes(results, lod, si, li);
                 for (int bi = 0; bi < lod.Batches.Length; bi++)
                     CheckBatch(results, lod, lod.Batches[bi], si, li, bi, boneCount, character);
             }
@@ -250,6 +261,25 @@ public static class MeshLinter
             if (!Finite(p.Position)) results.Add(Make(MeshRules.NonFinite, $"Prop point '{UserText.Printable(p.Name.Text)}' has a position that is not a number.", "Retype its position.", at));
             CheckName(results, p.Name, $"Prop point {pi}'s name", at, MeshFixes.TruncatePropName(si, li, pi));
         }
+    }
+
+    private static void CheckPlanes(List<Diagnostic> results, V3dLod lod, int si, int li)
+    {
+        int flipped = 0, total = 0;
+        foreach (var batch in lod.Batches)
+        {
+            var (f, t) = MeshFixes.FlippedPlanes(batch);
+            flipped += f;
+            total += t;
+        }
+        if (flipped == 0) return;
+        results.Add(Make(MeshRules.FlippedPlanes,
+            $"{flipped} of the {total} triangles of submesh {si} LOD {li} have a plane facing the other way from the triangle's own winding; "
+            + "no stock mesh has one. One of the two is reversed: when the mesh looks inside out, it is the triangles (and their normals).",
+            "If the mesh looks inside out, reverse the triangles to face the way their planes do; otherwise recompute the planes from the triangles. "
+            + "Then check the exporter's axis settings and re-export.",
+            DiagnosticLocation.ForMesh(new MeshNodeRef(MeshNodeKind.Lod, si, li)),
+            MeshFixes.ReverseTriangles(si, li), MeshFixes.RecomputePlanes(si, li)));
     }
 
     private static void CheckBatch(List<Diagnostic> results, V3dLod lod, V3dBatch batch, int si, int li, int bi, int boneCount, bool character)

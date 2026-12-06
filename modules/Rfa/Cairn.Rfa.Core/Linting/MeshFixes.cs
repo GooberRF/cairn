@@ -1,3 +1,4 @@
+using System.Numerics;
 using Cairn.Rfa.Animation;
 using Cairn.Rfa.Editing;
 using Cairn.Formats;
@@ -12,8 +13,10 @@ namespace Cairn.Rfa.Linting;
 /// repairs that cannot change how a valid mesh looks or plays are offered: a positive radius for a
 /// sphere nothing can hit, sorted LOD distances, a unique suffix for a duplicated bone name, a name
 /// truncated to leave room for its terminator, an out-of-range bone index sent to the root (where the
-/// engine's lookups would not land anyway), an invalid parent made a root (what FK already does), and
-/// header counts recomputed from the sections.
+/// engine's lookups would not land anyway), an invalid parent made a root (what FK already does),
+/// header counts recomputed from the sections, and an inside-out bounding box put the right way round.
+/// Triangle planes that face against their triangles are the exception: one of the two is reversed and
+/// only the user can see which, so V3C029 offers both repairs.
 /// </summary>
 internal static class MeshFixes
 {
@@ -156,6 +159,66 @@ internal static class MeshFixes
     internal static bool CanSort(V3dSubmesh sub) =>
         sub.LodDistances.Length == sub.Lods.Length && sub.LodDistances.All(d => float.IsFinite(d) && d >= 0f);
 
+    public static QuickFix OrderBounds(int submesh) =>
+        new("Swap the bounding box's corners", QuickFixKind.Edit, MeshEdit: m => MapSubmesh(m, submesh, s =>
+            s.AabbMin.X > s.AabbMax.X || s.AabbMin.Y > s.AabbMax.Y || s.AabbMin.Z > s.AabbMax.Z
+                ? s with { AabbMin = Vector3.Min(s.AabbMin, s.AabbMax), AabbMax = Vector3.Max(s.AabbMin, s.AabbMax) }
+                : s));
+
+    /// <summary>
+    /// Reverses every batch of the LOD whose triangles mostly face against their planes (swaps each triangle's
+    /// last two corners and negates the vertex normals), then recomputes the planes of every batch with a
+    /// flipped one, so the planes keep the side they faced.
+    /// </summary>
+    public static QuickFix ReverseTriangles(int submesh, int lod) =>
+        new("Reverse the triangles (and normals) to face the way their planes do", QuickFixKind.Edit, MeshEdit: m =>
+            MapLod(m, submesh, lod, l => MapBatches(l, b =>
+            {
+                var (flipped, total) = FlippedPlanes(b);
+                if (flipped == 0) return b;
+                if (2 * flipped > total)
+                {
+                    b = b with
+                    {
+                        Triangles = [.. b.Triangles.Select(t => t with { B = t.C, C = t.B })],
+                        Normals = [.. b.Normals.Select(n => -n)],
+                    };
+                }
+                return b with { Planes = V3dBuilder.ComputePlanes(b.Positions.AsSpan(), b.Triangles.AsSpan()) };
+            })));
+
+    /// <summary>Recomputes the planes of every batch of the LOD with a flipped one, as the stock exporter computes them.</summary>
+    public static QuickFix RecomputePlanes(int submesh, int lod) =>
+        new("Recompute the planes from the triangles", QuickFixKind.Edit, MeshEdit: m =>
+            MapLod(m, submesh, lod, l => MapBatches(l, b => FlippedPlanes(b).Flipped == 0
+                ? b
+                : b with { Planes = V3dBuilder.ComputePlanes(b.Positions.AsSpan(), b.Triangles.AsSpan()) })));
+
+    /// <summary>
+    /// How many of the batch's triangles have a plane facing against <c>cross(p1 - p0, p2 - p0)</c> (the way the stock
+    /// exporter computes it), out of those that can be compared: a finite plane, a triangle with area, and corners the
+    /// batch has. A batch with a bad corner counts none, so a fix never recomputes planes it cannot compute.
+    /// </summary>
+    internal static (int Flipped, int Total) FlippedPlanes(V3dBatch batch)
+    {
+        if (batch.Planes.Length != batch.Triangles.Length) return (0, 0);
+        int n = batch.VertexCount;
+        if (batch.Triangles.Any(t => t.A >= n || t.B >= n || t.C >= n)) return (0, 0);
+        int flipped = 0, total = 0;
+        for (int i = 0; i < batch.Triangles.Length; i++)
+        {
+            var t = batch.Triangles[i];
+            var normal = batch.Planes[i].Normal;
+            if (!float.IsFinite(normal.X) || !float.IsFinite(normal.Y) || !float.IsFinite(normal.Z)) continue;
+            var p0 = batch.Positions[t.A];
+            var cross = Vector3.Cross(batch.Positions[t.B] - p0, batch.Positions[t.C] - p0);
+            if (!(cross.LengthSquared() > 0f)) continue;
+            total++;
+            if (Vector3.Dot(cross, normal) < 0f) flipped++;
+        }
+        return (flipped, total);
+    }
+
     private static string RootTitle(V3dFile mesh) => mesh.Bones.Length == 0
         ? "Detach it from bones (-1)"
         : $"Attach it to the root bone ({RootBone(mesh)}: {mesh.Bones[RootBone(mesh)].Name.Text})";
@@ -177,6 +240,33 @@ internal static class MeshFixes
         mesh.Submeshes.ElementAtOrDefault(submesh) is { } s && (uint)lod < (uint)s.Lods.Length && (uint)prop < (uint)s.Lods[lod].PropPoints.Length
             ? s.Lods[lod].PropPoints[prop]
             : null;
+
+    /// <summary>The mesh with one submesh replaced by <paramref name="map"/> of it (the same mesh when nothing changes).</summary>
+    private static V3dFile MapSubmesh(V3dFile mesh, int submesh, Func<V3dSubmesh, V3dSubmesh> map)
+    {
+        int count = -1;
+        for (int i = 0; i < mesh.Sections.Length; i++)
+        {
+            if (mesh.Sections[i] is not V3dSubmesh s || ++count != submesh) continue;
+            var changed = map(s);
+            return ReferenceEquals(changed, s) ? mesh : mesh with { Sections = mesh.Sections.SetItem(i, changed) };
+        }
+        return mesh;
+    }
+
+    private static V3dFile MapLod(V3dFile mesh, int submesh, int lod, Func<V3dLod, V3dLod> map) =>
+        MapSubmesh(mesh, submesh, s =>
+        {
+            if ((uint)lod >= (uint)s.Lods.Length) return s;
+            var changed = map(s.Lods[lod]);
+            return ReferenceEquals(changed, s.Lods[lod]) ? s : s with { Lods = s.Lods.SetItem(lod, changed) };
+        });
+
+    private static V3dLod MapBatches(V3dLod lod, Func<V3dBatch, V3dBatch> map)
+    {
+        var batches = lod.Batches.Select(map).ToArray();
+        return Enumerable.Range(0, batches.Length).All(i => ReferenceEquals(batches[i], lod.Batches[i])) ? lod : lod with { Batches = [.. batches] };
+    }
 
     /// <summary>The mesh with one LOD's prop point replaced by <paramref name="map"/> of it.</summary>
     private static V3dFile MapProp(V3dFile mesh, int submesh, int lod, int prop, Func<V3dPropPoint, V3dPropPoint> map)

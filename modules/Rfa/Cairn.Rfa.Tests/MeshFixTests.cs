@@ -1,3 +1,4 @@
+using System.Numerics;
 using Cairn.Rfa.Editing;
 using Cairn.Formats;
 using Cairn.Rfa.Formats.V3d;
@@ -142,6 +143,53 @@ public class MeshFixTests
         var mismatched = WithSubmesh(Sample(), s => s with { LodDistances = [10f, 0f, 3f] });
         var d = MeshLinter.Analyze(mismatched).First(x => x.Code == MeshRules.LodDistances);
         Assert.DoesNotContain(d.QuickFixes, f => f.Kind == QuickFixKind.Edit);
+    }
+
+    [Fact]
+    public void InvertedBoundsFixSwapsTheCorners()
+    {
+        var mesh = Sample();
+        Assert.DoesNotContain(MeshLinter.Analyze(mesh), x => x.Code == MeshRules.InvertedBounds);
+        var sub = mesh.Submeshes.First();
+        var broken = WithSubmesh(mesh, s => s with
+        {
+            AabbMin = s.AabbMin with { X = s.AabbMax.X },
+            AabbMax = s.AabbMax with { X = s.AabbMin.X },
+        });
+        var repaired = FixRemoves(MeshRules.InvertedBounds, broken);
+        Assert.Equal(sub.AabbMin, repaired.Submeshes.First().AabbMin);
+        Assert.Equal(sub.AabbMax, repaired.Submeshes.First().AabbMax);
+    }
+
+    [Fact]
+    public void FlippedPlanesFixesReverseTheTrianglesOrRecomputeThePlanes()
+    {
+        var mesh = Sample();
+        Assert.DoesNotContain(MeshLinter.Analyze(mesh), x => x.Code == MeshRules.FlippedPlanes);
+        var batch = mesh.Submeshes.First().Lods[1].Batches[0];
+        var broken = WithSubmesh(mesh, s => s with
+        {
+            Lods = s.Lods.SetItem(1, s.Lods[1] with { Batches = [batch with { Planes = [.. batch.Planes.Select(p => new V3dPlane(-p.Normal, -p.Distance))] }] }),
+        });
+        var d = MeshLinter.Analyze(broken).Single(x => x.Code == MeshRules.FlippedPlanes);
+        Assert.Equal(2, d.QuickFixes.Count(f => f.Kind == QuickFixKind.Edit));
+
+        // The first fix reverses the triangles and normals so they face the way the planes do; other LODs are untouched.
+        var reversedMesh = FixRemoves(MeshRules.FlippedPlanes, broken);
+        var reversed = reversedMesh.Submeshes.First().Lods[1].Batches[0];
+        Assert.Equal(new V3dTriangle(0, 2, 1, 0), reversed.Triangles[0]);
+        Assert.All(reversed.Normals, n => Assert.Equal(-Vector3.UnitZ, n));
+        Assert.Equal(-Vector3.UnitZ, reversed.Planes[0].Normal);
+        Assert.Same(broken.Submeshes.First().Lods[0], reversedMesh.Submeshes.First().Lods[0]);
+
+        // The second keeps the triangles and recomputes the planes from them.
+        var recompute = d.QuickFixes.Where(f => f.Kind == QuickFixKind.Edit).ElementAt(1);
+        var recomputed = recompute.Apply(broken);
+        Assert.DoesNotContain(MeshLinter.Analyze(recomputed), x => x.Code == MeshRules.FlippedPlanes);
+        MeshEditTests.AssertValidEdit(broken, recomputed);
+        Assert.Equal(batch.Triangles, recomputed.Submeshes.First().Lods[1].Batches[0].Triangles);
+        Assert.Equal(Vector3.UnitZ, recomputed.Submeshes.First().Lods[1].Batches[0].Planes[0].Normal);
+        Assert.Same(recomputed, recompute.Apply(recomputed));
     }
 
     [Fact]

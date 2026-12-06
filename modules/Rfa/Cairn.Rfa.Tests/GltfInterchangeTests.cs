@@ -393,6 +393,70 @@ public class GltfInterchangeTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void TexturesCanBeWrittenAsTga_ATgaKeepingItsBytes()
+    {
+        using var temp = new TempFolder();
+        var image = TestImages.Tga24(4, 4, 10, 20, 30);
+        temp.Write("skin.tga", image);
+        temp.Write("flap.png", Cairn.Formats.Imaging.PngEncoder.Encode(new Cairn.Formats.Imaging.BgraImage(2, 2)));
+        var resolver = new Cairn.Assets.AssetResolver(new Cairn.Assets.AssetResolverOptions { DocumentFolder = temp.Path });
+        var options = new GltfExportOptions { TextureResolver = resolver, TextureFormat = GltfTextureFormat.Tga };
+        var result = GltfExport.Export(SampleMesh(), null, options);
+        Assert.Empty(result.MissingTextures);
+        var skin = Assert.Single(result.Document.Images, i => i.Name == "skin.tga");
+        Assert.Equal("skin.tga", skin.Uri);
+        Assert.Null(skin.MimeType);
+        Assert.Equal(image, skin.Data);
+        var flap = Assert.Single(result.Document.Images, i => i.Name == "flap.tga");
+        Assert.Equal("flap.tga", flap.Uri);
+        Assert.Equal(2, Cairn.Formats.Imaging.ImageDecoder.Decode(flap.Data!, "flap.tga").Width);
+
+        Directory.CreateDirectory(temp.File("out"));
+        string path = temp.File(Path.Combine("out", "out.gltf"));
+        GltfWriter.WriteGltf(result.Document, path);
+        Assert.Equal(image, File.ReadAllBytes(temp.File(Path.Combine("out", "skin.tga"))));
+        var back = GltfMeshImport.Import(GltfReader.ReadFile(path));
+        Assert.Contains(back.Mesh!.Submeshes.SelectMany(s => s.Materials), m => m.DiffuseMap.Text == "skin.tga");
+
+        // A .glb holds only PNG or JPEG images, so it gets PNGs whatever the option says.
+        string glb = temp.File("out.glb");
+        GltfExport.ExportToFile(glb, SampleMesh(), null, options);
+        var packed = GltfReader.ReadFile(glb);
+        Assert.All(packed.Images, i => Assert.Equal("image/png", i.MimeType));
+    }
+
+    [Fact]
+    public void AStaticSubmeshPivotsOnItsNodeOrigin_OrItsBoxCentreAtTheOrigin()
+    {
+        // Two plain glTF objects (no RF extras): one moved to (4, 5, 6), one left at the origin.
+        var doc = new GltfDocument();
+        var b = new GltfBufferBuilder(doc);
+        int pos = b.AddVector3([new(0, 0, 0), new(2, 0, 0), new(0, 4, 0)], minMax: true);
+        int idx = b.AddIndices([0, 1, 2]);
+        b.Finish();
+        var prim = new GltfPrimitive { Indices = idx };
+        prim.Attributes["POSITION"] = pos;
+        doc.Meshes.Add(new GltfMesh { Primitives = { prim } });
+        doc.Nodes.Add(new GltfNode { Name = "moved", Mesh = 0, Translation = new Vector3(4, 5, 6) });
+        doc.Nodes.Add(new GltfNode { Name = "still", Mesh = 0 });
+        var result = GltfMeshImport.Import(doc);
+        Assert.False(result.HasErrors, string.Join("; ", result.Issues));
+        var subs = result.Description!.Submeshes;
+        var moved = subs.Single(s => s.Name.Text == "moved");
+        var still = subs.Single(s => s.Name.Text == "still");
+        Assert.Equal(GltfSpace.FromGltf(new Vector3(4, 5, 6)), moved.Offset);
+        Assert.Equal(GltfSpace.FromGltf(new Vector3(1, 2, 0)), still.Offset);
+        // The vertices are local to the pivot, so the geometry stays where the glTF put it.
+        Assert.Contains(moved.Lods[0].Groups[0].Vertices, v => v.Position == Vector3.Zero);
+        Assert.Contains(still.Lods[0].Groups[0].Vertices, v => v.Position == GltfSpace.FromGltf(new Vector3(-1, -2, 0)));
+
+        // rf_submesh_offset wins over the node origin.
+        doc.Nodes[0].Extras = new System.Text.Json.Nodes.JsonObject { [GltfExtras.SubmeshOffset] = new System.Text.Json.Nodes.JsonArray(1f, 1f, 1f) };
+        var withExtra = GltfMeshImport.Import(doc).Description!.Submeshes.Single(s => s.Name.Text == "moved");
+        Assert.Equal(new Vector3(1, 1, 1), withExtra.Offset);
+    }
+
+    [Fact]
     public void PreflightReportsLimitsAndConversions()
     {
         // A plain glTF: one unskinned mesh with 4 LODs by name, a long bone-less name, no normals.

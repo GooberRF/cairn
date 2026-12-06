@@ -1053,9 +1053,9 @@ mismatched bone count is warned about but still exports).
 
 | Section | Options |
 |---|---|
-| INCLUDE | **Skeleton only (no geometry)**; one tick box per LOD; **Collision spheres (N)**; **Prop points (N)**; **Textures (as PNG)**: each texture, found as the game finds it, written as a PNG (needs the game folder or a search folder). |
+| INCLUDE | **Skeleton only (no geometry)**; one tick box per LOD; **Collision spheres (N)**; **Prop points (N)**; **Textures as** PNG or TGA: each texture, found as the game finds it, written as a PNG, or as a TGA (a TGA texture keeps its own bytes; TGA is outside the glTF standard, so most viewers show no image, but Blender and Cairn read it). A `.glb` always holds PNG. Needs the game folder or a search folder; the format is remembered. |
 | ANIMATIONS | Clips with the mesh's bone count: open tabs first, then the library (the tables' clips for the mesh first); a filter, **None**, **Tick shown**. A clip export always includes itself. A static mesh has none. |
-| FORMAT | **.gltf + .bin + PNG textures**: readable by REDUX, Blender and every viewer; keep the files together. **Single .glb**: one file with the textures inside; Blender and viewers read it, REDUX does not. |
+| FORMAT | **.gltf + .bin + textures**: readable by REDUX, Blender and every viewer; keep the files together. **Single .glb**: one file with the textures inside as PNG; Blender and viewers read it, REDUX does not. |
 | KEY EXTRAS | **Write RF key extras (rf_keys)**: stores the original keys so an unedited round trip is exact. REDUX ignores them either way. |
 | OUTPUT | The file path (`.gltf` or `.glb`) and **Browse…**. Never the game folder. |
 
@@ -1118,6 +1118,11 @@ animations and meshes asks **Import animation**, **Import mesh** or **Cancel**).
 Batches are made per material, vertex weights are reduced to the 4 strongest bones and normalised, and LODs come
 from REDUX extras or `_LOD0`/`_LOD1`/`_LOD2` object names (objects with the same name before `_LOD` form one
 submesh).
+
+Each submesh's offset (its pivot) comes from `rf_submesh_offset` when the glTF carries it (Cairn and REDUX exports
+do). Otherwise a static submesh pivots on the origin of its lowest LOD's object, or, for an object at the origin, on
+the centre of that LOD's bounding box; a character's submeshes pivot on the model origin. The geometry stays where the
+glTF puts it either way.
 
 **Import** opens the mesh as a new, unsaved tab (a static mesh saves as `.v3m`). **Cancel** (**Esc**).
 
@@ -1460,6 +1465,8 @@ Harmless tidy-ups.
 | V3C026 | The file name is longer than 59 characters. | Save as… |
 | V3C027 | The mesh has no submeshes: it holds no geometry, so the game draws nothing for it. | Re-export the mesh |
 | V3C028 | A `.v3c` has more than one submesh: the game keeps only the last, so the others do not appear. A warning, not an error, since the file still loads. | Use the fix to merge them (it also makes an atlas beside the mesh when the result would use more than 7 textures), or re-export as one object |
+| V3C029 | Triangles have planes facing the other way from their own winding (no stock mesh has one), so one of the two is reversed: when the mesh looks inside out, it is the triangles. | Reverse the triangles (and normals) to face the way their planes do; or Recompute the planes from the triangles |
+| V3C030 | A submesh's bounding box has its minimum above its maximum on an axis, usually from an exporter that mirrored the mesh after measuring it. | Swap the bounding box's corners |
 
 #### glTF mesh import findings
 

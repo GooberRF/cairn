@@ -16,6 +16,20 @@ namespace Cairn.Rfa.Interchange;
 /// <param name="Clip">The clip; its bones are matched to the mesh by index, as in the engine.</param>
 public sealed record GltfExportClip(string Name, RfaClip Clip);
 
+/// <summary>How <see cref="GltfExport"/> writes texture images.</summary>
+public enum GltfTextureFormat
+{
+    /// <summary>PNG, the glTF standard: every glTF reader shows it.</summary>
+    Png,
+
+    /// <summary>
+    /// TGA, outside the glTF standard (the image has a .tga uri and no MIME type): a texture that is a TGA keeps
+    /// its own bytes, anything else is decoded and written as TGA. Blender and Cairn read it; most viewers show no
+    /// image. For .gltf files only: a .glb's images must be PNG or JPEG.
+    /// </summary>
+    Tga,
+}
+
 /// <summary>Options for <see cref="GltfExport"/>.</summary>
 public sealed record GltfExportOptions
 {
@@ -31,8 +45,11 @@ public sealed record GltfExportOptions
     /// <summary>Export prop points as <c>rf_prop::</c> nodes.</summary>
     public bool IncludePropPoints { get; init; } = true;
 
-    /// <summary>Resolves texture names to image files (TGA/VBM/DDS/PNG/JPEG, decoded and written as PNG). Null exports named materials without images.</summary>
+    /// <summary>Resolves texture names to image files (TGA/VBM/DDS/PNG/JPEG, decoded and written as <see cref="TextureFormat"/>). Null exports named materials without images.</summary>
     public AssetResolver? TextureResolver { get; init; }
+
+    /// <summary>How the texture images are written (PNG unless TGA is asked for).</summary>
+    public GltfTextureFormat TextureFormat { get; init; } = GltfTextureFormat.Png;
 
     /// <summary>Ticks between baked samples inside eased rotation segments (160 = 30 fps).</summary>
     public int BakeStepTicks { get; init; } = RfaClip.TicksPerFrame;
@@ -62,7 +79,7 @@ public sealed record GltfExportResult(
 /// <see cref="GltfSpace"/>): bones as joint nodes with a skin, each chosen LOD of each submesh as a
 /// mesh node in model space (submesh offset applied), one primitive per batch and triangle side
 /// (double-sided triangles get a double-sided material, as REDUX does), materials named after their
-/// texture with the RF texture decoded to PNG, collision spheres and prop points, and every clip as
+/// texture with the RF texture as PNG (or TGA), collision spheres and prop points, and every clip as
 /// an animation.
 /// </summary>
 /// <remarks>
@@ -89,12 +106,14 @@ public static class GltfExport
         return new GltfExportResult(ctx.Doc, [.. ctx.Warnings], [.. ctx.Missing], [.. ctx.MorphOmitted], ctx.Baked);
     }
 
-    /// <summary>Exports and writes <c>.gltf</c> (+ <c>.bin</c> + PNG images beside it) or <c>.glb</c>, chosen by the extension.</summary>
+    /// <summary>Exports and writes <c>.gltf</c> (+ <c>.bin</c> + images beside it) or <c>.glb</c> (PNG images inside, whatever <see cref="GltfExportOptions.TextureFormat"/> says), chosen by the extension.</summary>
     public static GltfExportResult ExportToFile(string path, V3dFile mesh, IReadOnlyList<GltfExportClip>? clips = null, GltfExportOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(path);
+        bool glb = path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase);
+        if (glb && options is { TextureFormat: not GltfTextureFormat.Png }) options = options with { TextureFormat = GltfTextureFormat.Png };
         var result = Export(mesh, clips, options);
-        if (path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) GltfWriter.WriteGlb(result.Document, path);
+        if (glb) GltfWriter.WriteGlb(result.Document, path);
         else GltfWriter.WriteGltf(result.Document, path);
         return result;
     }
@@ -364,7 +383,8 @@ public static class GltfExport
                 {
                     if (resolver.Resolve(name) is { } location)
                     {
-                        var image = ImageDecoder.Decode(location.ReadAllBytes(), location.ResolvedName);
+                        byte[] bytes = location.ReadAllBytes();
+                        var image = ImageDecoder.Decode(bytes, location.ResolvedName);
                         bool alpha = false;
                         for (int i = 3; i < image.Pixels.Length; i += 4)
                         {
@@ -375,8 +395,11 @@ public static class GltfExport
                             }
                         }
                         _textureHasAlpha[name] = alpha;
-                        string uri = UniqueImageUri(Path.GetFileNameWithoutExtension(name));
-                        var img = new GltfImage { Name = name, Uri = uri, MimeType = "image/png", Data = PngEncoder.Encode(image) };
+                        bool tga = options.TextureFormat == GltfTextureFormat.Tga;
+                        string uri = UniqueImageUri(Path.GetFileNameWithoutExtension(name), tga ? ".tga" : ".png");
+                        var img = tga
+                            ? new GltfImage { Name = name, Uri = uri, Data = string.Equals(Path.GetExtension(location.ResolvedName), ".tga", StringComparison.OrdinalIgnoreCase) ? bytes : TgaWriter.Write(image, alpha) }
+                            : new GltfImage { Name = name, Uri = uri, MimeType = "image/png", Data = PngEncoder.Encode(image) };
                         Doc.Images.Add(img);
                         if (_sampler < 0)
                         {
@@ -402,12 +425,12 @@ public static class GltfExport
             return result;
         }
 
-        private string UniqueImageUri(string stem)
+        private string UniqueImageUri(string stem, string extension)
         {
             var clean = new string(stem.Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' ? c : '_').ToArray());
             if (clean.Length == 0) clean = "texture";
-            string uri = clean + ".png";
-            for (int i = 2; !_imageUris.Add(uri); i++) uri = $"{clean}_{i}.png";
+            string uri = clean + extension;
+            for (int i = 2; !_imageUris.Add(uri); i++) uri = $"{clean}_{i}{extension}";
             return uri;
         }
 

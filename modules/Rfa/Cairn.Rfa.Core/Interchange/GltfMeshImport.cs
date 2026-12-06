@@ -71,7 +71,10 @@ public sealed record GltfMeshImportResult(V3dFile? Mesh, V3dMeshDescription? Des
 /// structure, material slots and properties, LOD flags, distances and texture lists, render flags and
 /// double-sided triangles; without them LODs come from <c>_LOD{n}</c> name suffixes and materials
 /// from the glTF materials (texture name: <c>rf_texture</c>, else the image name/URI, else the material
-/// name). Space conversion as <see cref="GltfSpace"/>. Weights: four largest influences normalised
+/// name). A static submesh's offset (its pivot) is <c>rf_submesh_offset</c>, else the origin of its
+/// lowest LOD's node (the object origin in Blender), else, for a node at the origin, the centre of its
+/// lowest LOD's bounding box (where RED usually puts it); a character's is <c>rf_submesh_offset</c> or
+/// zero. Space conversion as <see cref="GltfSpace"/>. Weights: four largest influences normalised
 /// to bytes summing to 255, except that normalised unsigned-byte weights (what <see cref="GltfExport"/>
 /// writes) keep their bytes when they are already a valid stock-style set.
 /// </summary>
@@ -125,6 +128,7 @@ public static class GltfMeshImport
         public required string Name;
         public string? ParentName;
         public Vector3 Offset;
+        public bool HasOffset;
         public readonly List<string> Slots = [];
         public List<V3dMaterial>? Props;
         public readonly Dictionary<int, float> Distances = [];
@@ -330,7 +334,11 @@ public static class GltfMeshImport
                 submeshes[key] = info;
                 order.Add(key);
                 if (GltfExtras.TryGetString(x, GltfExtras.SubmeshParent, out var parent)) info.ParentName = parent;
-                if (GltfExtras.TryGetFloats(x, GltfExtras.SubmeshOffset, 3, out var off)) info.Offset = new Vector3(off[0], off[1], off[2]) * options.Scale;
+                if (GltfExtras.TryGetFloats(x, GltfExtras.SubmeshOffset, 3, out var off))
+                {
+                    info.Offset = new Vector3(off[0], off[1], off[2]) * options.Scale;
+                    info.HasOffset = true;
+                }
                 if (GltfExtras.Get(x, GltfExtras.MaterialSlots) is JsonArray slots)
                 {
                     foreach (var s in slots) info.Slots.Add(NormalizeTextureName(s is JsonValue v && v.TryGetValue(out string? str) ? str : null, options.TextureNames));
@@ -696,16 +704,31 @@ public static class GltfMeshImport
             }
 
             string parentName = info.ParentName is { } pn && Fits(pn, V3dSubmesh.NameSize) ? pn : "None";
+            var offset = info.HasOffset || _kind == V3dKind.Character || lodIndices.Count == 0
+                ? info.Offset
+                : StaticPivot(brushes.First(b => b.Lod == lodIndices[0]).Node, lods[0]);
             var desc = new V3dSubmeshDescription
             {
                 Name = FixedString.FromText(name, V3dSubmesh.NameSize),
                 ParentName = FixedString.FromText(parentName, V3dSubmesh.NameSize),
-                Offset = info.Offset,
+                Offset = offset,
                 Materials = materials.ToImmutable(),
                 Lods = lods.ToImmutable(),
             };
             // Vertices are in model space in the glTF (REDUX adds the offset on export); take it off again.
-            return info.Offset != Vector3.Zero ? SubtractOffset(desc, info.Offset) : desc;
+            return offset != Vector3.Zero ? SubtractOffset(desc, offset) : desc;
+        }
+
+        /// <summary>A static submesh's pivot without <c>rf_submesh_offset</c>: its node's origin, else (a node at the origin) the centre of the LOD's bounding box.</summary>
+        private Vector3 StaticPivot(int node, V3dLodDescription lod)
+        {
+            var origin = GltfSpace.FromGltf(_worldMatrices[node].Translation) * options.Scale;
+            if (origin.LengthSquared() > 1e-12f) return origin;
+            var positions = lod.Groups.SelectMany(g => g.Vertices).Select(v => v.Position).ToList();
+            if (positions.Count == 0) return Vector3.Zero;
+            var min = positions.Aggregate(Vector3.Min);
+            var max = positions.Aggregate(Vector3.Max);
+            return (min + max) * 0.5f;
         }
 
         private static V3dSubmeshDescription SubtractOffset(V3dSubmeshDescription d, Vector3 offset) => d with

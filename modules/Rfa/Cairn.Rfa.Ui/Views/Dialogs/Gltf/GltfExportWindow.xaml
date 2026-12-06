@@ -75,10 +75,18 @@
             <CheckBox Margin="0,0,16,6" IsChecked="{Binding IncludeProps, Mode=TwoWay}" Content="{Binding PropsLabel}"
                       ToolTip="Prop points as rf_prop:: nodes on their bones, as REDUX writes them"
                       AutomationProperties.Name="Prop points" />
-            <CheckBox Margin="0,0,0,6" IsChecked="{Binding IncludeTextures, Mode=TwoWay}" IsEnabled="{Binding CanIncludeTextures}"
-                      ToolTipService.ShowOnDisabled="True" ToolTip="{Binding TexturesToolTip}" AutomationProperties.Name="Textures">
-              <AccessText Text="_Textures (as PNG)" />
-            </CheckBox>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+              <CheckBox VerticalAlignment="Center" IsChecked="{Binding IncludeTextures, Mode=TwoWay}" IsEnabled="{Binding CanIncludeTextures}"
+                        ToolTipService.ShowOnDisabled="True" ToolTip="{Binding TexturesToolTip}" AutomationProperties.Name="Textures">
+                <AccessText Text="_Textures as" />
+              </CheckBox>
+              <ComboBox Margin="6,0,0,0" MinWidth="64" MinHeight="24" SelectedIndex="{Binding TextureFormatIndex, Mode=TwoWay}"
+                        IsEnabled="{Binding CanChooseTextureFormat}" ToolTipService.ShowOnDisabled="True" ToolTip="{Binding TextureFormatToolTip}"
+                        AutomationProperties.Name="Texture format">
+                <ComboBoxItem Content="PNG" />
+                <ComboBoxItem Content="TGA" />
+              </ComboBox>
+            </StackPanel>
           </WrapPanel>
         </StackPanel>
 
@@ -124,7 +132,7 @@
             <TextBlock Style="{StaticResource DialogSubheading}" Text="FORMAT" />
             <RadioButton GroupName="Format" Margin="0,0,0,2" IsChecked="{Binding IsGltf, Mode=TwoWay}"
                          ToolTip="{Binding GltfFormatText}" AutomationProperties.Name="glTF with separate files">
-              <AccessText Text=".gltf + ._bin + PNG textures" />
+              <AccessText Text=".gltf + ._bin + textures" />
             </RadioButton>
             <TextBlock Style="{StaticResource HintText}" Margin="22,0,0,8" Text="{Binding GltfFormatText}" />
             <RadioButton GroupName="Format" Margin="0,0,0,2" IsChecked="{Binding IsGlb, Mode=TwoWay}"

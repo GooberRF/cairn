@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0
+
+**Meshes and animations**
+
+- Added **V3C029** (mesh Problems): triangle planes facing the other way from their triangles, as in a mesh that
+  looks inside out. One fix reverses the triangles and their normals to face the way the planes do, the other
+  recomputes the planes from the triangles.
+- Added **V3C030** (mesh Problems): a submesh bounding box with its minimum above its maximum. The fix swaps the
+  corners.
+- Added a **texture format** to **File › Export › glTF…**: **Textures as PNG** (the glTF standard) or **TGA**, which
+  writes a texture that is a TGA with its own bytes and converts any other to TGA. TGA is outside the glTF standard:
+  Blender and Cairn read it, most glTF viewers show no image. A `.glb` always holds PNG. The choice is remembered.
+- Changed **Import › Mesh from glTF…** (and converting a glTF to `.v3m`): a static submesh with no RF offset in the
+  glTF now pivots on its object's origin, as it was in Blender, instead of on the model origin; an object left at the
+  origin pivots on the centre of its bounding box, where RED usually puts it. The geometry stays where it was. An RF
+  offset in the glTF (`rf_submesh_offset`, which Cairn and REDUX exports carry) is still kept as it is.
+
 ## 1.2.0
 
 Red Faction II characters now convert whole: every one becomes a single submesh, with a texture atlas when it uses too many

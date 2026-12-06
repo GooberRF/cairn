@@ -1062,11 +1062,12 @@ never exported.
 
 1. Open the mesh, or a clip playing on the mesh you want.
 2. Choose **File › Export › glTF…** (**Ctrl+E**).
-3. Under **INCLUDE**, pick the levels of detail, collision spheres, prop points and **Textures (as PNG)**, or
-   **Skeleton only (no geometry)**.
+3. Under **INCLUDE**, pick the levels of detail, collision spheres, prop points and **Textures as** PNG or TGA, or
+   **Skeleton only (no geometry)**. PNG is shown by every glTF reader; TGA keeps the game's texture files for Red
+   Faction work (Blender and Cairn read it, most viewers don't).
 4. Under **ANIMATIONS**, tick other clips of the same skeleton to put in the same file.
-5. Under **FORMAT**, choose **.gltf + .bin + PNG textures** (the only one REDUX reads) or **Single .glb** (one
-   file, fine for Blender).
+5. Under **FORMAT**, choose **.gltf + .bin + textures** (the only one REDUX reads) or **Single .glb** (one
+   file with PNG textures inside, fine for Blender).
 6. Leave **Write RF key extras (rf_keys)** on so a clip comes back exactly if you import it unchanged.
 7. Choose the output path and press **Export**. The dialog lists what was written and any warnings.
 
@@ -1100,7 +1101,8 @@ never exported.
 6. Press **Import**. The mesh opens in a new, unsaved tab; save it.
 
 Name objects `_LOD0`, `_LOD1`, `_LOD2` in Blender to set the levels of detail. Collision spheres and prop points
-come from nodes named `rf_csphere::name` and `rf_prop::name` under their bones.
+come from nodes named `rf_csphere::name` and `rf_prop::name` under their bones. A static mesh's submesh pivots on
+its object's origin in Blender (an object left at the origin pivots on the centre of its bounding box).
 
 #### Rig a new mesh to a stock skeleton
 

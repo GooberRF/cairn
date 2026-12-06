@@ -82,7 +82,7 @@ public sealed record GltfResultLine(string Text, bool IsWarning = false)
 
 /// <summary>
 /// File › Export to glTF…: a mesh document (with any compatible clips) or a clip document (on its preview
-/// mesh, with optional others of the same bone count) written as <c>.gltf</c> (+ <c>.bin</c> + PNGs) or a
+/// mesh, with optional others of the same bone count) written as <c>.gltf</c> (+ <c>.bin</c> + PNG or TGA textures) or a
 /// single <c>.glb</c> through <see cref="GltfExport"/>. The export runs off the UI thread in stages
 /// (reading clips, building, writing) and Stop cancels between them; nothing is written until the last
 /// stage. The result (warnings, missing textures, morph data left out, baked tracks, files) stays in
@@ -91,6 +91,7 @@ public sealed record GltfResultLine(string Text, bool IsWarning = false)
 public sealed class GltfExportViewModel : ObservableObject
 {
     internal const string FolderSettingKey = "rfa.gltfExportFolder";
+    internal const string TextureFormatSettingKey = "rfa.gltfTextureFormat";
 
     private readonly V3dFile _mesh;
     private readonly AssetResolver? _resolver;
@@ -98,6 +99,7 @@ public sealed class GltfExportViewModel : ObservableObject
     private bool _includeSpheres = true;
     private bool _includeProps = true;
     private bool _includeTextures = true;
+    private GltfTextureFormat _textureFormat;
     private bool _isGlb;
     private bool _writeKeyExtras = true;
     private string _outputPath;
@@ -202,6 +204,7 @@ public sealed class GltfExportViewModel : ObservableObject
         Clips = new FilteredList<GltfExportClipRow>(rows, r => r.Name);
         foreach (var r in rows) r.CheckedChanged += (_, _) => OnClipsChanged();
 
+        _textureFormat = Enum.TryParse<GltfTextureFormat>(shell.Settings.Get<string>(TextureFormatSettingKey), out var format) ? format : GltfTextureFormat.Png;
         string folder = shell.DefaultOutputFolder(shell.Settings.Get<string>(FolderSettingKey));
         _outputPath = Path.Combine(folder, GltfText.SafeFileName(baseName, "export") + ".gltf");
 
@@ -294,8 +297,36 @@ public sealed class GltfExportViewModel : ObservableObject
     public bool IncludeTextures
     {
         get => _includeTextures;
-        set { if (Set(ref _includeTextures, value)) OnOptionChanged(); }
+        set
+        {
+            if (!Set(ref _includeTextures, value)) return;
+            Raise(nameof(CanChooseTextureFormat));
+            OnOptionChanged();
+        }
     }
+
+    /// <summary>The texture format dropdown: 0 PNG, 1 TGA (a .glb is always PNG).</summary>
+    public int TextureFormatIndex
+    {
+        get => _textureFormat == GltfTextureFormat.Tga ? 1 : 0;
+        set
+        {
+            var format = value == 1 ? GltfTextureFormat.Tga : GltfTextureFormat.Png;
+            if (format == _textureFormat) return;
+            _textureFormat = format;
+            RaiseAll(nameof(TextureFormatIndex), nameof(TextureFormat), nameof(GltfFormatText));
+            OnOptionChanged();
+        }
+    }
+
+    /// <summary>The format the images are written in: the chosen one for a .gltf, PNG inside a .glb.</summary>
+    public GltfTextureFormat TextureFormat => _isGlb ? GltfTextureFormat.Png : _textureFormat;
+
+    public bool CanChooseTextureFormat => _includeTextures && !_isGlb && _resolver is not null;
+
+    public string TextureFormatToolTip => _isGlb
+        ? "A .glb holds its textures as PNG: glTF binaries carry only PNG or JPEG images."
+        : "PNG is the glTF standard, shown by every glTF reader. TGA keeps the game's own texture files (others are converted to TGA) for Red Faction work, but it is outside the glTF standard: Blender and Cairn read it, most viewers show no image.";
 
     public string SpheresLabel => $"Collision spheres ({SphereCount})";
 
@@ -304,7 +335,7 @@ public sealed class GltfExportViewModel : ObservableObject
     public bool CanIncludeTextures => _resolver is not null;
 
     public string TexturesToolTip => _resolver is not null
-        ? "Decode each RF texture (found the way the game finds it) and write it as a PNG beside the .gltf, or inside the .glb. Off: materials keep their RF texture names but have no image."
+        ? "Find each RF texture the way the game finds it and write it as a PNG or TGA beside the .gltf, or as a PNG inside the .glb. Off: materials keep their RF texture names but have no image."
         : "No game directory or search folder is set, so textures cannot be found (Tools › Settings).";
 
     // ── Clips ───────────────────────────────────────────────────────────────
@@ -350,7 +381,7 @@ public sealed class GltfExportViewModel : ObservableObject
         set
         {
             if (!Set(ref _isGlb, value)) return;
-            Raise(nameof(IsGltf));
+            RaiseAll(nameof(IsGltf), nameof(TextureFormat), nameof(CanChooseTextureFormat), nameof(TextureFormatToolTip));
             OutputPath = Path.ChangeExtension(_outputPath, value ? ".glb" : ".gltf");
         }
     }
@@ -361,8 +392,9 @@ public sealed class GltfExportViewModel : ObservableObject
         set => IsGlb = !value;
     }
 
-    public string GltfFormatText =>
-        "A .gltf (JSON) with a .bin beside it and one PNG per texture. REDUX, Blender and every glTF viewer read it; keep the files together.";
+    public string GltfFormatText => _textureFormat == GltfTextureFormat.Tga
+        ? "A .gltf (JSON) with a .bin beside it and one TGA per texture. Blender and Cairn show TGA textures, but they are outside the glTF standard and most viewers show none; keep the files together."
+        : "A .gltf (JSON) with a .bin beside it and one PNG per texture. REDUX, Blender and every glTF viewer read it; keep the files together.";
 
     public string GlbFormatText =>
         "One self-contained .glb with the textures inside. Blender and viewers read it; REDUX's importer reads only .gltf with its .bin.";
@@ -407,7 +439,7 @@ public sealed class GltfExportViewModel : ObservableObject
             if (string.IsNullOrWhiteSpace(name)) return string.Empty;
             return _isGlb
                 ? $"{name}.glb (textures inside)"
-                : $"{name}.gltf, {name}.bin" + (_includeTextures && IncludeMesh && _resolver is not null ? " and one PNG per texture" : "");
+                : $"{name}.gltf, {name}.bin" + (_includeTextures && IncludeMesh && _resolver is not null ? $" and one {(_textureFormat == GltfTextureFormat.Tga ? "TGA" : "PNG")} per texture" : "");
         }
     }
 
@@ -503,6 +535,7 @@ public sealed class GltfExportViewModel : ObservableObject
         IncludeCollisionSpheres = _includeSpheres,
         IncludePropPoints = _includeProps,
         TextureResolver = _includeTextures ? _resolver : null,
+        TextureFormat = TextureFormat,
         WriteKeyExtras = _writeKeyExtras,
     };
 
@@ -632,6 +665,7 @@ public sealed class GltfExportViewModel : ObservableObject
             if (!Shell.IsDiagnosticRun)
             {
                 Shell.Settings.Set(FolderSettingKey, Path.GetDirectoryName(path));
+                if (!glb && options.TextureResolver is not null) Shell.Settings.Set(TextureFormatSettingKey, options.TextureFormat.ToString());
                 Shell.SaveSettingsSoon();
             }
             return result;
@@ -687,9 +721,10 @@ public sealed class GltfExportViewModel : ObservableObject
     {
         var lines = new List<GltfResultLine>();
         string folder = Path.GetDirectoryName(files[0]) ?? string.Empty;
-        int images = files.Count(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase));
-        var shown = files.Where(f => !f.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).Select(Path.GetFileName).ToList();
-        if (images > 0) shown.Add(GltfText.Count(images, "PNG texture"));
+        string imageExtension = options.TextureFormat == GltfTextureFormat.Tga ? ".tga" : ".png";
+        int images = files.Count(f => f.EndsWith(imageExtension, StringComparison.OrdinalIgnoreCase));
+        var shown = files.Where(f => !f.EndsWith(imageExtension, StringComparison.OrdinalIgnoreCase)).Select(Path.GetFileName).ToList();
+        if (images > 0) shown.Add(GltfText.Count(images, $"{imageExtension[1..].ToUpperInvariant()} texture"));
         lines.Add(new GltfResultLine($"Wrote {GltfText.Count(files.Count, "file")} to {folder}: {string.Join(", ", shown)}"));
         if (options.IncludeMesh)
         {
