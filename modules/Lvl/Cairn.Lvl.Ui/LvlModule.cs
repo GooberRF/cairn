@@ -94,7 +94,11 @@ public sealed partial class LvlModule : ModuleBase, IAssetPreviewProvider, IAsse
         Add("_Frame all", "Show the whole level in the preview", frame, "F");
         Add("F_ly camera", "Fly through the level: drag to look around, W A S D to move, Q and E for down and up", fly, "V");
         _menus.Add(new MenuContribution(MenuSlot.TopLevel, 62, menu, IsLevel));
-        if (RfgAvailable) _menus.Add(new MenuContribution(MenuSlot.FileImport, 130, ImportMenuItem()));
+        if (RfgAvailable)
+        {
+            _menus.Add(new MenuContribution(MenuSlot.FileImport, 130, ImportMenuItem()));
+            _menus.Add(new MenuContribution(MenuSlot.FileImport, 131, CubeImportMenuItem()));
+        }
         _shortcuts.Add(new("Level", "Convert the level or group file", Key.E, ModifierKeys.Control | ModifierKeys.Shift, convert, IsLevel));
     }
 

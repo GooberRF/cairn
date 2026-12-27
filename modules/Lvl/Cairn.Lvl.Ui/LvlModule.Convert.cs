@@ -193,11 +193,11 @@ public sealed partial class LvlModule
         return outcome?.Succeeded == true ? outcome.Written : null;
     }
 
-    private LvlConvertChoice? AskChoice(IReadOnlyList<string> names, string? packfile, string? nextTo, LvlConvertTarget? start, string noNextToReason, bool anyRf2)
+    private LvlConvertChoice? AskChoice(IReadOnlyList<string> names, string? packfile, string? nextTo, LvlConvertTarget? start, string noNextToReason, bool anyRf2, CubeGame? cubeGame = null)
     {
-        var window = new LvlConvertWindow(base.Shell.Dialogs, names, packfile, nextTo, Settings, start, RfgAvailable, anyRf2, noNextToReason) { Owner = base.Shell.MainWindow };
+        var window = new LvlConvertWindow(base.Shell.Dialogs, names, packfile, nextTo, Settings, start, RfgAvailable, anyRf2, noNextToReason, cubeGame) { Owner = base.Shell.MainWindow };
         if (window.ShowDialog() != true || window.Result is not { } chosen) return null;
-        Remember(chosen, meshes: names.All(IsMeshSource));
+        Remember(chosen, meshes: names.All(IsMeshSource), cubeGame);
         return chosen;
     }
 
@@ -224,12 +224,13 @@ public sealed partial class LvlModule
 
     /// <summary>
     /// Remembers the choice for next time, except Replace (asked for each conversion); a conversion of meshes keeps the
-    /// levels' options as they were.
+    /// levels' options as they were, and a Cube engine map keeps only its own (the scale for its game).
     /// </summary>
-    private void Remember(LvlConvertChoice choice, bool meshes)
+    private void Remember(LvlConvertChoice choice, bool meshes, CubeGame? cubeGame = null)
     {
         if (base.Shell.IsDiagnosticRun) return;
-        if (meshes) Settings.RfgImport = choice.Import;
+        if (cubeGame is { } game) Settings.RememberCube(game, choice.Options.Cube);
+        else if (meshes) Settings.RfgImport = choice.Import;
         else Settings.Options = choice.Options;
         Settings.Place = choice.Place;
         if (choice.Place == LvlOutputPlace.Folder && choice.Folder is { } folder) Settings.Folder = folder;
@@ -291,8 +292,8 @@ public sealed partial class LvlModule
         /// <summary>Completes a Red Faction II level's options with what lies beside it (its texture packs, its install's clutter table). Worker thread.</summary>
         public Func<LvlRf2Options, LvlRf2Options>? Rf2 { get; init; }
 
-        /// <summary>A source that is not a level or group file (a mesh, glTF or OBJ file): converted by this instead of <see cref="Load"/>. Worker thread.</summary>
-        public Func<RfgImportOptions, CancellationToken, LvlConversion>? Direct { get; init; }
+        /// <summary>A source that is not a level or group file (a mesh, glTF or OBJ file, a Cube engine map): converted by this instead of <see cref="Load"/>. Worker thread.</summary>
+        public Func<LvlConvertChoice, CancellationToken, LvlConversion>? Direct { get; init; }
     }
 
     /// <summary>
@@ -355,7 +356,7 @@ public sealed partial class LvlModule
                 LvlConversion conversion;
                 try
                 {
-                    if (job.Direct is { } direct) conversion = direct(choice.Import, ct);
+                    if (job.Direct is { } direct) conversion = direct(choice, ct);
                     else
                     {
                         var source = job.Load(ct);

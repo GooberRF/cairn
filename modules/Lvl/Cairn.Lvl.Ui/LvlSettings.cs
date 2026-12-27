@@ -163,6 +163,20 @@ public sealed class LvlSettings(Func<ModuleSettings?> store)
         }
     }
 
+    /// <summary>
+    /// What a Cube-engine map last became in a group file: the detail level, texture copies and objects, with the scale
+    /// remembered per game (a scale chosen for one game is never applied to another's maps), and the name prefix derived
+    /// from <paramref name="mapName"/> unless the user last cleared it.
+    /// </summary>
+    public CubeConvertOptions CubeOptions(CubeGame game, string? mapName = null) => (store()?.Get<CubeDto>("cube") ?? new CubeDto()).ToOptions(game, mapName);
+
+    /// <summary>Remembers <paramref name="options"/> for the next Cube-engine map; its scale (null: the game's default) for <paramref name="game"/> only.</summary>
+    public void RememberCube(CubeGame game, CubeConvertOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        store()?.Set("cube", (store()?.Get<CubeDto>("cube") ?? new CubeDto()).With(game, options));
+    }
+
     private const RfFaceClass AllClasses =RfFaceClass.Portal | RfFaceClass.Detail | RfFaceClass.Sky | RfFaceClass.Invisible | RfFaceClass.Hole
         | RfFaceClass.LiquidSurface | RfFaceClass.Alpha | RfFaceClass.FullBright | RfFaceClass.Scrolling;
 
@@ -227,6 +241,69 @@ public sealed class LvlSettings(Func<ModuleSettings?> store)
 
         /// <summary>The options; a stored scale out of range (damaged or hand-edited) is not remembered, so the default is used, as the Meshes module does.</summary>
         public LvlXffOptions ToOptions() => new() { Scale = Cairn.Formats.XForge.XffSpace.IsValidScale(Scale) ? Scale : Cairn.Formats.XForge.XffSpace.RfScale, CopyTextures = CopyTextures };
+    }
+
+    /// <summary>The persisted shape of <see cref="CubeConvertOptions"/>: the shared choices and one scale per game (null: the game's default).</summary>
+    public sealed class CubeDto
+    {
+        public float? SauerbratenScale { get; set; }
+        public float? TesseractScale { get; set; }
+        public float? AssaultCubeScale { get; set; }
+        public float? Cube1Scale { get; set; }
+        public int DetailLevel { get; set; } = 1;
+        public bool CopyTextures { get; set; } = true;
+        public int Objects { get; set; } = (int)LvlObjectKinds.All;
+
+        /// <summary>True when the user last cleared the name prefix (off stays off); the prefix itself is derived per map, never stored.</summary>
+        public bool NoNamePrefix { get; set; }
+
+        /// <summary>
+        /// The options for a map of <paramref name="game"/>; a damaged or hand-edited value falls back to the default. The
+        /// name prefix is <paramref name="mapName"/>'s default (<see cref="CubeConvertOptions.DefaultNamePrefix"/>), or
+        /// none without a name or when the user last cleared it.
+        /// </summary>
+        public CubeConvertOptions ToOptions(CubeGame game, string? mapName = null)
+        {
+            float? scale = ScaleOf(game) is { } s && CubeConvertOptions.IsValidScale(s) ? s : null;
+            return new CubeConvertOptions
+            {
+                Scale = scale,
+                DetailLevel = CubeConvertOptions.IsValidDetailLevel(DetailLevel) ? DetailLevel : 1,
+                CopyTextures = CopyTextures,
+                Objects = (LvlObjectKinds)Objects & LvlObjectKinds.All,
+                NamePrefix = NoNamePrefix || mapName is null ? "" : CubeConvertOptions.DefaultNamePrefix(mapName),
+            };
+        }
+
+        /// <summary>A copy holding <paramref name="options"/>, its scale as <paramref name="game"/>'s (other games' scales kept).</summary>
+        public CubeDto With(CubeGame game, CubeConvertOptions options)
+        {
+            var dto = new CubeDto
+            {
+                SauerbratenScale = SauerbratenScale, TesseractScale = TesseractScale, AssaultCubeScale = AssaultCubeScale, Cube1Scale = Cube1Scale,
+                DetailLevel = options.DetailLevel, CopyTextures = options.CopyTextures, Objects = (int)(options.Objects & LvlObjectKinds.All),
+                NoNamePrefix = string.IsNullOrEmpty(options.NamePrefix),
+            };
+            // the game's own scale is not stored, so a later change of the default reaches the user
+            float? scale = options.Scale is { } s && s != CubeConvertOptions.DefaultScale(game) ? s : null;
+            switch (game)
+            {
+                case CubeGame.Sauerbraten: dto.SauerbratenScale = scale; break;
+                case CubeGame.Tesseract: dto.TesseractScale = scale; break;
+                case CubeGame.AssaultCube: dto.AssaultCubeScale = scale; break;
+                case CubeGame.Cube1: dto.Cube1Scale = scale; break;
+            }
+            return dto;
+        }
+
+        private float? ScaleOf(CubeGame game) => game switch
+        {
+            CubeGame.Sauerbraten => SauerbratenScale,
+            CubeGame.Tesseract => TesseractScale,
+            CubeGame.AssaultCube => AssaultCubeScale,
+            CubeGame.Cube1 => Cube1Scale,
+            _ => null,
+        };
     }
 
     /// <summary>The persisted shape of <see cref="LvlRf2Options"/> (its plain values; the packs and clutter table come from the source).</summary>

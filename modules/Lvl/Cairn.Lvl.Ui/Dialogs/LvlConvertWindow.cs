@@ -30,7 +30,8 @@ public sealed partial class LvlConvertWindow : Window
     private readonly IDialogService _dialogs;
     private readonly IReadOnlyList<string> _names;
     private readonly string? _packfile, _nextTo;
-    private readonly bool _anyLevel, _rfgAvailable, _meshes, _anyGltf;
+    private readonly bool _anyLevel, _rfgAvailable, _meshes, _anyGltf, _cube;
+    private readonly CubeGame _cubeGame;
     private RfgImportOptions _import;
     private readonly Dictionary<LvlConvertTarget, RadioButton> _targets = [];
     private readonly RadioButton _compiled = new() { GroupName = "lvlGeometry", Content = "Compiled geometry (what the game draws)" };
@@ -69,25 +70,30 @@ public sealed partial class LvlConvertWindow : Window
     /// <param name="rfgAvailable">True when this version writes group files.</param>
     /// <param name="anyRf2">True when a source is a Red Faction II level (its options are shown).</param>
     /// <param name="noNextToReason">Why "next to the source" is off when <paramref name="nextTo"/> is null.</param>
+    /// <param name="cubeGame">The game of a Cube engine map (its scale is offered), or null for the extension's likelier game.</param>
     public LvlConvertWindow(IDialogService dialogs, IReadOnlyList<string> names, string? packfile, string? nextTo, LvlSettings settings,
-        LvlConvertTarget? start, bool rfgAvailable, bool anyRf2 = false, string? noNextToReason = null)
+        LvlConvertTarget? start, bool rfgAvailable, bool anyRf2 = false, string? noNextToReason = null, CubeGame? cubeGame = null)
     {
         _dialogs = dialogs;
         _names = names;
         _packfile = packfile;
         _nextTo = nextTo;
         _meshes = names.Count > 0 && names.All(LvlModule.IsMeshSource);
+        _cube = names.Count > 0 && names.All(LvlModule.IsCubeMap);
+        _cubeGame = cubeGame ?? (names.Any(n => Path.GetExtension(n).Equals(".ogz", StringComparison.OrdinalIgnoreCase)) ? CubeGame.Sauerbraten : CubeGame.Cube1);
         _anyGltf = _meshes && names.Any(LvlModule.IsGltfName);
-        _anyLevel = !_meshes && names.Any(n => !Path.GetExtension(n).Equals(".rfg", StringComparison.OrdinalIgnoreCase));
-        _rfgAvailable = rfgAvailable && (_anyLevel || _meshes);
+        _anyLevel = !_meshes && !_cube && names.Any(n => !Path.GetExtension(n).Equals(".rfg", StringComparison.OrdinalIgnoreCase));
+        _rfgAvailable = rfgAvailable && (_anyLevel || _meshes || _cube);
         _import = settings.RfgImport;
         _options = settings.Options with { Target = start ?? settings.Target };
         // meshes, glTF and OBJ files make group files only; their objects are the glTF's (Cairn's nodes and lights)
         if (_meshes) _options = _options with { Target = LvlConvertTarget.Rfg, Objects = _import.Objects };
+        // so do Cube engine maps, with their own options (the scale remembered for their game, the name prefix from the map's name)
+        if (_cube) _options = _options with { Target = LvlConvertTarget.Rfg, Cube = settings.CubeOptions(_cubeGame, names.Count == 1 ? names[0] : null) };
         if (_options.Target == LvlConvertTarget.Rfg && !_rfgAvailable) _options = _options with { Target = LvlConvertTarget.Glb };
-        Title = names.Count == 1 ? "Convert " + names[0] + (_meshes ? " to a group file" : "")
-            : string.Format(CultureInfo.CurrentCulture, _meshes ? "Convert {0:N0} files to group files" : "Convert {0:N0} levels and group files", names.Count);
-        Width = _meshes && !_anyGltf ? 760 : 900; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
+        Title = names.Count == 1 ? "Convert " + names[0] + (_meshes || _cube ? " to a group file" : "")
+            : string.Format(CultureInfo.CurrentCulture, _meshes || _cube ? "Convert {0:N0} files to group files" : "Convert {0:N0} levels and group files", names.Count);
+        Width = (_meshes && !_anyGltf) || _cube ? 760 : 900; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "App.WindowBackground");
@@ -178,10 +184,11 @@ public sealed partial class LvlConvertWindow : Window
             (LvlConvertTarget.Obj, "Wavefront OBJ (.obj + .mtl, textures beside it)", "Geometry and textures only; Cairn's comment lines keep the flags for Cairn, other tools drop them"),
             (LvlConvertTarget.V3m, "Static mesh (.v3m)", "A Red Faction static mesh, checked by the mesh linter"),
         };
-        if (_meshes) targets.Clear();
+        if (_meshes || _cube) targets.Clear();
         if (_rfgAvailable)
             targets.Add((LvlConvertTarget.Rfg, "Group file (.rfg)", _meshes
                 ? "Brushes (and a glTF's objects) as an editor group file, for Alpine Faction's level editor"
+                : _cube ? "The map as air, solid and detail brushes with its lights, items and spawn points, as an editor group file for Alpine Faction's level editor"
                 : "The level's brushes and objects as an editor group file, for Alpine Faction's level editor"));
         foreach (var (target, text, tip) in targets)
         {
@@ -202,7 +209,7 @@ public sealed partial class LvlConvertWindow : Window
         left.Children.Add(_geometrySection);
 
         if (_meshes) BuildMeshSection(left);
-        else
+        else if (!_cube)
         {
             Label(right, "Faces to include");
             var facesWrap = new UniformGrid { Columns = 3 };
@@ -261,6 +268,7 @@ public sealed partial class LvlConvertWindow : Window
         // the full width: its two columns of numbers need the room
         if (anyRf2 && rf2Built) panel.Children.Add(_rf2Section);
         if (AnyXff) panel.Children.Add(BuildXffOptions());
+        if (_cube) panel.Children.Add(BuildCubeOptions());
 
         Label(footer, "Where");
         footer.Children.Add(_intoPackfile);
@@ -308,6 +316,9 @@ public sealed partial class LvlConvertWindow : Window
 
     /// <summary>The Convert button (self-tests check it stays in view).</summary>
     public Button ConvertButton => _convert;
+
+    /// <summary>The line under where that says what will be written, or what to correct (self-tests).</summary>
+    internal string PlanText => _plan.Text;
 
     /// <summary>
     /// Adds the Red Faction II options to <paramref name="section"/> (texture name translation, light and corona
@@ -404,14 +415,15 @@ public sealed partial class LvlConvertWindow : Window
         _objSection.Visibility = target == LvlConvertTarget.Obj ? Visibility.Visible : Visibility.Collapsed;
         _v3mSection.Visibility = target == LvlConvertTarget.V3m ? Visibility.Visible : Visibility.Collapsed;
         // from meshes and OBJ files there are no objects to carry; a glTF may hold Cairn's object nodes and lights
-        _objectsSection.Visibility = (_meshes ? _anyGltf : gltf || target == LvlConvertTarget.Rfg) ? Visibility.Visible : Visibility.Collapsed;
+        // a Cube engine map's objects are chosen in its own section (the few kinds it has)
+        _objectsSection.Visibility = (_meshes ? _anyGltf : !_cube && (gltf || target == LvlConvertTarget.Rfg)) ? Visibility.Visible : Visibility.Collapsed;
         _texturesSection.Visibility = target is LvlConvertTarget.V3m or LvlConvertTarget.Rfg ? Visibility.Collapsed : Visibility.Visible;
         _textures.Content = target == LvlConvertTarget.Glb ? "Put the _textures inside the .glb (as PNG)" : "Write the _textures as PNG files beside the output";
         _movers.IsEnabled = _compiled.IsChecked == true;
         var choice = Current();
         _convert.IsEnabled = choice is not null && !HasInvalidNumbers;
         if (choice is null) { _plan.Text = "Choose a folder."; return; }
-        if (HasInvalidNumbers) { _plan.Text = $"Correct the numbers marked in red ({string.Join("; ", _invalidNumbers.Values.Distinct())})."; return; }
+        if (HasInvalidNumbers) { _plan.Text = $"Correct the entries marked in red ({string.Join("; ", _invalidNumbers.Values.Distinct())})."; return; }
         string ext = LvlConvertOptions.ExtensionOf(target);
         var outputs = _names.Select(n => Path.GetFileNameWithoutExtension(n) + ext).ToList();
         string where = choice.Place == LvlOutputPlace.IntoPackfile ? "into " + _packfile : "to " + choice.Folder;
@@ -419,6 +431,8 @@ public sealed partial class LvlConvertWindow : Window
         {
             LvlConvertTarget.Gltf => _options.ExportTextures ? " with its .bin and PNG textures" : " with its .bin",
             LvlConvertTarget.Obj => _options.ExportTextures ? " with its .mtl and PNG textures" : " with its .mtl",
+            LvlConvertTarget.Rfg when _cube && (_options.Cube.CopyTextures || (_options.Cube.Objects & LvlObjectKinds.AlpineMeshes) != 0) =>
+                " with its " + string.Join(" and ", new[] { _options.Cube.CopyTextures ? "textures as .tga" : null, (_options.Cube.Objects & LvlObjectKinds.AlpineMeshes) != 0 ? "map models as .v3m" : null }.OfType<string>()),
             _ => "",
         };
         _plan.Text = outputs.Count == 1

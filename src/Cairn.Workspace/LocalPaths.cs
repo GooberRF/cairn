@@ -51,6 +51,24 @@ public static class LocalPaths
     /// <summary>Red Faction for N-Gage (the folder holding <c>redfaction.cfl</c> and <c>6r09.app</c>), only ever read.</summary>
     public const string NgageDirectoryVariable = "CAIRN_NGAGE_DIR";
 
+    /// <summary>
+    /// Cube 2: Sauerbraten install folders (each holding <c>packages</c> and/or <c>data</c>), <c>;</c>-separated, searched in
+    /// order as one install; the first holds the maps in <c>packages/base</c>. Only ever read.
+    /// </summary>
+    public const string SauerbratenDirectoryVariable = "CAIRN_SAUERBRATEN_DIR";
+
+    /// <summary>A Tesseract install (the folder holding <c>config</c> and <c>media</c>), only ever read.</summary>
+    public const string TesseractDirectoryVariable = "CAIRN_TESSERACT_DIR";
+
+    /// <summary>An AssaultCube 1.0 to 1.2 install (the folder holding <c>config</c> and <c>packages</c>), only ever read.</summary>
+    public const string AssaultCubeDirectoryVariable = "CAIRN_ASSAULTCUBE_DIR";
+
+    /// <summary>An AssaultCube 1.3 install (the folder holding <c>config</c> and <c>packages</c>), only ever read.</summary>
+    public const string AssaultCube13DirectoryVariable = "CAIRN_ASSAULTCUBE13_DIR";
+
+    /// <summary>An original Cube install (the folder holding <c>data</c> and <c>packages</c>), only ever read.</summary>
+    public const string Cube1DirectoryVariable = "CAIRN_CUBE1_DIR";
+
     /// <summary>The optional local file in the research folder.</summary>
     public const string FileName = "local-paths.json";
 
@@ -99,6 +117,25 @@ public static class LocalPaths
 
     /// <summary>Red Faction for N-Gage (<c>CAIRN_NGAGE_DIR</c> / <c>ngageDirectory</c>: <c>redfaction.cfl</c>), or null. Tests only read it.</summary>
     public static string? NgageDirectory { get; } = Resolve(NgageDirectoryVariable, "ngageDirectory");
+
+    /// <summary>
+    /// Sauerbraten install folders (<c>CAIRN_SAUERBRATEN_DIR</c>, <c>;</c>-separated / <c>sauerbratenDirectory</c>, a string or
+    /// an array) that exist, searched in order as one install (a copy may hold the maps and textures, another the
+    /// configs); empty when none. Tests only read them.
+    /// </summary>
+    public static IReadOnlyList<string> SauerbratenDirectories { get; } = ResolveAll(SauerbratenDirectoryVariable, "sauerbratenDirectory");
+
+    /// <summary>A Tesseract install (<c>CAIRN_TESSERACT_DIR</c> / <c>tesseractDirectory</c>: <c>config</c>, <c>media</c>), or null. Tests only read it.</summary>
+    public static string? TesseractDirectory { get; } = Resolve(TesseractDirectoryVariable, "tesseractDirectory");
+
+    /// <summary>An AssaultCube 1.0 to 1.2 install (<c>CAIRN_ASSAULTCUBE_DIR</c> / <c>assaultCubeDirectory</c>: <c>config</c>, <c>packages</c>), or null. Tests only read it.</summary>
+    public static string? AssaultCubeDirectory { get; } = Resolve(AssaultCubeDirectoryVariable, "assaultCubeDirectory");
+
+    /// <summary>An AssaultCube 1.3 install (<c>CAIRN_ASSAULTCUBE13_DIR</c> / <c>assaultCube13Directory</c>: <c>config</c>, <c>packages</c>), or null. Tests only read it.</summary>
+    public static string? AssaultCube13Directory { get; } = Resolve(AssaultCube13DirectoryVariable, "assaultCube13Directory");
+
+    /// <summary>An original Cube install (<c>CAIRN_CUBE1_DIR</c> / <c>cube1Directory</c>: <c>data</c>, <c>packages</c>), or null. Tests only read it.</summary>
+    public static string? Cube1Directory { get; } = Resolve(Cube1DirectoryVariable, "cube1Directory");
 
     /// <summary>A corpus file's full path, or null when the corpus or the file is absent.</summary>
     public static string? CorpusFile(string name)

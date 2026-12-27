@@ -146,6 +146,9 @@ public sealed record LvlConvertOptions
     /// <summary>Red Faction for N-Gage options (scale, texture copies).</summary>
     public LvlXffOptions Xff { get; init; } = new();
 
+    /// <summary>Cube-engine map options (scale, detail level, texture copies, objects).</summary>
+    public CubeConvertOptions Cube { get; init; } = new();
+
     /// <summary>The asset generator string of glTF output.</summary>
     public string Generator { get; init; } = "Cairn";
 

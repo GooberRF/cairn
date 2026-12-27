@@ -176,6 +176,20 @@ public static class LvlConvertCodes
     public const string XffObjects = "LC101";
     /// <summary>Red Faction for N-Gage textures copied beside the output, or missing.</summary>
     public const string XffTextures = "LC102";
+    /// <summary>A Cube-engine map: its game, version, world size, scale, and the brushes made of it.</summary>
+    public const string CubeLevel = "LC103";
+    /// <summary>Cube-engine geometry approximated: small cubes merged at the detail level, concave cubes as detail brushes.</summary>
+    public const string CubeGeometry = "LC104";
+    /// <summary>A Cube-engine conversion with more brushes than RED handles comfortably, and the detail level that would fit.</summary>
+    public const string CubeBrushBudget = "LC105";
+    /// <summary>Cube-engine materials (water, lava, glass, clip and the rest) that are not converted.</summary>
+    public const string CubeMaterials = "LC106";
+    /// <summary>Cube-engine textures: how slots were found, named, copied, or assumed.</summary>
+    public const string CubeTextures = "LC107";
+    /// <summary>The Cube-engine sky: the skybox, and the faces that show the sky.</summary>
+    public const string CubeSky = "LC108";
+    /// <summary>Cube-engine entities: what each became (exactly or approximately), and what is not converted.</summary>
+    public const string CubeObjects = "LC109";
 }
 
 /// <summary>Collects issues and counters while a converter runs.</summary>

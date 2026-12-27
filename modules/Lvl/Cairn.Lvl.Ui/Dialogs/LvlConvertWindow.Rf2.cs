@@ -136,8 +136,9 @@ public sealed partial class LvlConvertWindow
     /// <summary>
     /// A labelled number box; <paramref name="optional"/> allows it to be empty (null). A number above 0 is usable, or one
     /// <paramref name="accepts"/> takes when given (its <paramref name="rule"/> then says which). Anything else marks it red.
+    /// The value is shown with <paramref name="format"/>.
     /// </summary>
-    private DockPanel Number(string text, string tip, Func<float?> get, Action<float?> set, bool optional = false, Func<float, bool>? accepts = null, string rule = AboveZero)
+    private DockPanel Number(string text, string tip, Func<float?> get, Action<float?> set, bool optional = false, Func<float, bool>? accepts = null, string rule = AboveZero, string format = "0.####")
     {
         var label = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, ToolTip = tip, TextTrimming = TextTrimming.CharacterEllipsis };
         label.SetResourceReference(TextBlock.ForegroundProperty, "App.Text");
@@ -169,7 +170,7 @@ public sealed partial class LvlConvertWindow
         };
         _rf2Loaders.Add(() =>
         {
-            box.Text = get() is { } value ? value.ToString("0.####", CultureInfo.CurrentCulture) : "";
+            box.Text = get() is { } value ? value.ToString(format, CultureInfo.CurrentCulture) : "";
             Mark(false);
         });
         var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2), LastChildFill = true };

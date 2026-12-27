@@ -74,6 +74,7 @@ Read the guide for how to do things; come here when you need the exact meaning o
     [Level convert window](#level-convert-window) · [Group files Cairn writes](#group-files-cairn-writes) ·
     [Red Faction II level options](#red-faction-ii-level-options) ·
     [Red Faction for N-Gage levels](#red-faction-for-n-gage-levels) ·
+    [Cube engine maps](#cube-engine-maps) ·
     [Level conversion report codes](#level-conversion-report-codes) ·
     [Levels and groups settings](#levels-and-groups-settings)
 
@@ -2776,7 +2777,8 @@ group file signature is refused when it is opened; the rest is read after the ta
 
 **Level menu** (with a level or group file in front): **Convert…** (**Ctrl+Shift+E**), **Frame all** (**F**), **Fly
 camera** (**V**). **File › Import › Group file from glTF, OBJ or mesh…** converts a `.gltf`, `.glb`, `.obj`, `.v3m`
-or `.v3c` on disk to a group file and opens it.
+or `.v3c` on disk to a group file and opens it. **File › Import › Group file from Cube engine map…** does the same
+for a Cube engine map (`.ogz`, `.cgz`; see [Cube engine maps](#cube-engine-maps)).
 
 **Toolbar** above the preview: **Compiled** and **Brushes** (levels only), **Faces**, **Objects**, **Lighting**,
 **View**, **Fly**, **Frame**, the counts (triangles drawn, textures, missing textures), **Convert…**.
@@ -2874,6 +2876,7 @@ selection. Only the sections that apply to the sources and the chosen format are
 | **Static mesh** | **One submesh per brush, room or mover**, or **One submesh for the whole level**. |
 | **Red Faction II** | See [Red Faction II level options](#red-faction-ii-level-options). Shown when a source is a Red Faction II level. |
 | **Red Faction for N-Gage** | **Red Faction metres per N-Gage unit** (2.35), **Default scale**, **Copy the textures beside a static mesh or group file**. Shown when a source is an `.xff`. See [Red Faction for N-Gage levels](#red-faction-for-n-gage-levels). |
+| **Cube engine** (*game* **map**) | **Red Faction metres per map unit** (per cube for Cube and AssaultCube), **Default scale**, **Smallest cube kept** (`.ogz` only), **Copy the textures beside the group file**, **Name prefix**, **Objects to carry** (Lights, Items and flags, Spawn points, Jump pads, Teleporters, Map models). Shown for a Cube engine map, in place of Geometry, Faces to include and Objects to carry; the format is always **Group file (.rfg)** and **Where** offers next to the source or a folder. See [Cube engine maps](#cube-engine-maps). |
 | **Brushes** (meshes, glTF, OBJ) | **Solid when closed, else detail (recommended)**, **Always solid brushes**, **Always detail brushes**. Brushes Cairn wrote to glTF or OBJ keep their own flags. |
 | **Level of detail** (`.v3m`, `.v3c`, glTF, OBJ) | LOD 0 (the most detailed) to LOD 5; a submesh with fewer LODs uses its last one. A glTF or OBJ file Cairn wrote from a mesh holds each submesh once per LOD; only the chosen LOD becomes a brush. |
 | **Where** | **Into the packfile** (for a file opened from one: new entries, one undo step), **Next to the source** (never the game folder), **Into a folder**; **Replace** (off: a taken name gets a free one; on: Cairn asks before replacing). |
@@ -3095,6 +3098,220 @@ name.
 
 The table is built into Cairn: one row per placed file, with its kind, class, enemy type and item count.
 
+### Cube engine maps
+
+Walk-through: [Convert a Cube engine map](USAGE.md#convert-a-cube-engine-map). Maps are read and converted to a group
+file only (**File › Import › Group file from Cube engine map…**); they do not open in tabs, have no preview, no file
+association and no **Convert to** in a packfile, and Cairn never writes them.
+
+| Game | File | Versions read | Checked against sample maps |
+|---|---|---|---|
+| Cube 2: Sauerbraten | `.ogz` (`OCTA`) | 1 to 33 | 6, 7, 8, 21, 24, 26 to 29, 31 to 33 (335 maps) |
+| Tesseract | `.ogz` (`TMAP`, or `OCTA` from early Tesseract) | `TMAP` 0 and 1, `OCTA` 33 | `TMAP` 1 and `OCTA` 33 (14 maps) |
+| Cube | `.cgz` (`CUBE`) | 1 to 5 | 3 to 5 (120 maps) |
+| AssaultCube 1.0 to 1.3 | `.cgz` (`ACMP`, or `CUBE` in early maps) | 6 to 10 | 6, 8, 9 (1.0 to 1.2, 652 maps) and 10 (1.3, 44 maps) |
+
+A version not checked against a sample map is read by the rules of the game's own source, and the report says so
+(LC103). Sauerbraten versions 7 and 8 store deformed cubes in an older form that Cairn does not convert: their shapes
+are approximate, and the report counts them. Lightmaps, PVS data and Tesseract's blend map are skipped. AssaultCube maps
+older than 1.3 have their entities converted as AssaultCube 1.3 converts them when it loads them. A map whose gzip
+checksum is wrong (some old Sauerbraten maps) still reads. A damaged map (cut short, or with records that do not fit)
+is refused with the reason rather than filled in.
+
+**Limits.** A map file up to 256 MB; an `.ogz` up to 256 MB once inflated and 16 million octree nodes; a `.cgz` up to
+64 MB once inflated. A conversion that would make more than 250,000 brushes is refused (LC105, an error), naming the
+detail level that would fit. Texture images up to 64 MB each. Configs: one map's config reading stops after 64 MB of
+script, counting each run of every file and loop (a note in the report; what was read stands), with at most 4,096
+files, 4 MB per file, 16 levels of `exec` and `loop`, 65,536 runs of one loop and 1,000,000 commands. Map models: a
+model file up to 64 MB; an `.md3` up to 1,048,576 triangles and as many vertices over all its surfaces; a model with
+more than 262,144 triangles to draw is not converted (listed in the report).
+
+**Finding the install.** Cairn walks up from the map's folder to the folder that holds the game's default map settings
+(`data\default_map_settings.cfg` for Sauerbraten and Cube, `config\default_map_settings.cfg` for Tesseract and
+AssaultCube) and reads configs, images and models only inside it. Sauerbraten and Tesseract run the default settings
+and the map's own `.cfg` (beside the map); Cube and AssaultCube up to 1.2 the default settings, the map folder's
+`package.cfg` and the map's `.cfg`; AssaultCube 1.3 maps saved with an automatic map config (all the official ones)
+use only the config stored in the map. The config reader follows `exec`, `loop`, `texture`, `texturereset`,
+`texscale`, `texrotate`, `texoffset`, Tesseract's texture helpers, the map model commands and `skybox`; conditions,
+aliases and other commands are skipped and counted in the report (LC107). Without an install the brushes still
+convert: the faces name `cube_<index>.tga` and no map models are found.
+
+**Options** (the Convert window's **Cube engine** section; remembered with the other choices, the scale for each game
+on its own):
+
+| Option | Default | What it does |
+|---|---|---|
+| **Red Faction metres per map unit** (per cube for Cube and AssaultCube) | Sauerbraten 0.125, Tesseract 0.09375, AssaultCube 0.375, Cube 0.4375 | How big the level becomes, from 0.001 to 10. Sauerbraten's is the game's own 8 units to a metre; the others are derived from each game's player size and are estimates. **Default scale** puts it back. A number outside the range turns red and turns **Convert** off. |
+| **Smallest cube kept** (`.ogz` only) | 1 unit | 1, 2, 4, 8 or 16 units. Cubes smaller than this merge into the cube of this size around them: solid when at least half of it was solid, else empty, each side textured as its small cubes showed it. A `.cgz` always converts whole (a value remembered from an `.ogz` is not used for it). |
+| **Copy the textures beside the group file** | on | Writes each texture the map (and its map models) use beside the `.rfg`, decoded from the game's image to the `.tga` the faces name: 24-bit, or 32-bit when a pixel is not opaque. Off writes the names only. |
+| **Name prefix** | the map's first four letters or digits, lower case, and `_` (`another_way.ogz`: `anot_`); empty after you last cleared it | Put before the name of every texture, skin and mesh the conversion names (the files written beside the `.rfg` and every reference to them: brush faces, mesh materials, placed meshes), so they do not clash with another installed map's files (the game finds files by name in all packfiles). Never put before stock Red Faction names (`sld_invisible01.tga`). Up to 8 letters, digits, `_` or `-`; anything else turns red and turns **Convert** off. Only whether it was cleared is remembered; the prefix itself comes from each map's name. |
+| **Objects to carry** | all | **Lights**, **Items and flags**, **Spawn points**, **Jump pads** and **Teleporters** (Sauerbraten, Tesseract and Cube) and **Map models** (with Teleporters, also the teleporters' models). Kinds the map's game does not have are not offered. |
+
+**Geometry.** The map is turned into Red Faction's axes (Y up). A `.cgz` is centred horizontally on the origin, with
+heights kept; an `.ogz` is centred on the middle of its geometry (the report's LC103 names the map point that becomes
+the origin), because RED's build leaves holes in geometry more than 1,024 m from the origin (single precision steps
+there are larger than its 1e-4 tolerance; Sauerbraten's largest worlds reach 2,048 m). Every corner is computed once
+from its grid point, so neighbouring brushes share their corners exactly. Brushes are written in this order, which RED
+applies in turn to a world that starts solid:
+
+- **Air brushes** carve the open space. Open cubes merge into boxes while every side keeps one texture (an `.ogz` air
+  cube whose side meets walls of two textures is split until each side has one). A side takes the texture of the wall
+  the game draws there; a side that meets no drawn wall takes a hidden neighbour's, else slot 1. In a `.cgz`, each
+  corner cube is cut on its diagonal (an aligned block of 2×2 to 32×32 corners on one diagonal, as the games draw it),
+  the diagonal wall textured from the solid side. Open squares and corner halves join into air brushes over convex
+  footprints of up to eight sides (vertical prisms, their sides along the grid or its diagonals) while they keep one
+  floor and ceiling height and texture and each side shows one wall texture: first into trapezoids row by row, then
+  any two brushes sharing a whole side whose union stays convex. A straight diagonal wall is one face, except where
+  the games restart its texture at every corner (diagonals drawn from their larger x), which keeps one face per corner.
+  A side showing both a lower and an upper wall of different textures takes the lower one (reported). An `.ogz` air
+  box is then cut in two (repeatedly) wherever one of its sides could collect more than 12 corners in RED's build,
+  counting its four and every point inside one of its edges where a touching box's side meets it or a detail brush
+  has a corner: RED adds those corners in its t-joint pass (and a few more the count cannot foresee), splits a face of
+  more than 16, and can leave a hole where they run along one edge (reported, LC104).
+- **Solid brushes** (`.cgz` only) fill back what the air carved too much: the heightfield slopes (each sloped square
+  carved to its lowest floor or highest ceiling corner, then refilled by solid prisms over convex patches of
+  triangles on one plane, joined along rows and across them, so a ramp is one prism).
+- **Detail brushes** (`.ogz` only) fill back an `.ogz`'s deformed cubes: each convex one is a closed convex brush
+  (runs of equal ones joined), concave ones are grouped per 64-unit cell with up to 2,000 triangles each (flat ones
+  are open sheets). RED does not cut detail brushes, so they never seal a room; the carved boxes do. They are not solid
+  brushes because RED cuts a solid's sloped plane through the faces around it in single precision, which leaves holes;
+  with only axis-aligned air boxes on exact grid points in the cut, it leaves none. A detail brush's face that the map
+  never shows, because the cube beside it is solid or covers it with its own face, keeps its place (the brush stays
+  closed) but gets `sld_invisible01.tga`, which the game does not draw and RED gives no lightmap (LC104 counts these
+  faces); a face only partly covered keeps its texture.
+
+Faces with the sky texture (slot 0), and an `.ogz`'s air sides at the world's edge, are ordinary faces with Red
+Faction's stock invisible texture `sld_invisible01.tga` and no face flags (no show sky); the texture is not copied,
+counted or renamed, and a map's own image of that name takes a numbered name. In merging the sky still counts as a
+texture of its own, so a sky side and a textured side never become one face.
+
+In a `.cgz`, Cube's trigger doors (stored open) and `SEMISOLID` cubes are built solid, and the grid's two-cube border is
+left solid.
+
+**Textures.** A face's texture index is resolved through the configs to an image, as the game does: an index with no
+slot uses slot 1 (Sauerbraten, Tesseract) and a slot the configs removed uses the game's "no texture" image (Cube's is
+its crosshair image). The name is the name prefix, then the image's file name with `.tga`: the whole name is kept to
+31 characters (the game keeps texture names in 31 and does not find a longer one) by shortening the file name's stem,
+the prefix and extension kept whole, and numbered (`_2`) when two names would be the same, case ignored, always in the
+same order; a mesh's name is kept to 31 characters the same way. A model skin with a generic name (`skin`, `diffuse`)
+gets its folder's name first (`box_skin.tga`). Texture coordinates follow the games' world-aligned mapping with the
+slot's scale, rotation and offset: 8 texels per unit in Sauerbraten, 16 in Tesseract, 32 per cube in Cube and
+AssaultCube. A missing image is assumed 256 pixels wide and high (reported, LC107).
+
+**Side files.** When the group file is written, each texture and mesh is checked against the folder: a file of the
+same name and content is used as it is, and a file of the same name with other content is never written over: the
+new file takes the first free numbered name (`wall_2.tga`, `box_2.v3m`, within 31 characters), and the group file and
+the meshes (a teleporter's `.vfx` too) name it. The report's lines name the files as planned; the report window's list
+of written files has the names used.
+
+**Level information file.** Beside the group file Cairn writes `<group file name>_info.txt` (UTF-8, CRLF): what the
+map says about itself, for the level properties a group file cannot carry. Its first line, `Cairn level information
+for <map file>`, marks it as Cairn's own: a later conversion replaces a file of that name that starts with it; any
+other file of that name is never written over, and the text takes the first free name `<name>_info_2.txt`, ... The
+name is not an asset name: no name prefix, no 31-character limit. Sections, in this order, one item per line as
+`name = value (converted value)`, or `name: not set (the game's default ...)` for a well-known item the map does not
+set:
+
+| Section | Contents |
+|---|---|
+| Source | File, game, signature and version, world size (units or cubes, and metres), the scale used, the map point at the group file's origin and the formula from a map point to Red Faction's X, Y, Z. |
+| Title | `maptitle` (`.ogz`) or the header title (`.cgz`); a line saying the engines store no author field; AssaultCube 1.3's licence and comment (map info), and whether an artist key is stored. |
+| Sunlight | `.ogz`: `sunlight` (RGB 0-255; up to 255 is a grey level), `sunlightscale`, `sunlightyaw`, `sunlightpitch`, and the direction to the sun in the map's axes and in Red Faction's (the engines' (-sin yaw · cos pitch, cos yaw · cos pitch, sin pitch), mapped as the geometry: Red Faction (X, Y, Z) = map (y, z, x)), and the direction the light travels. `.cgz`: not stored; AssaultCube's `shadowyaw` from the configs (the direction models' drop shadows fall, not a light). |
+| Ambient and sky light | `.ogz`: `ambient`, `skylight` (Tesseract also `ambientscale`, `skylightscale`). AssaultCube: the header's ambient (0: the game's default grey 10). Cube 1: not stored. |
+| Fog | `fog` in units (or cubes) and metres at the scale used, `fogcolour` as RGB; for a `.cgz` from the configs the game runs (AssaultCube 1.3: the embedded config). |
+| Sky | `skybox` (and a sky the map's config sets), and the cloud and spin variables where present (`.ogz`); `loadsky` from the configs (`.cgz`). |
+| Water | `.ogz`: `watercolour` (water is a material, so no level). `.cgz`: the header's water level (in cubes and as a Red Faction height in metres), AssaultCube's header water colour (RGBA) and the configs' `watercolour`. |
+| Other map variables / header values | Every other `.ogz` map variable in file order, as stored and not converted; for a `.cgz` the other header values (revision, flags, timestamp, vantage point, embedded configs, unread header extras). |
+| Entities | The map's entities counted by kind. |
+| Conversion | Brushes (air, solid, detail) and the objects placed. |
+
+Sauerbraten maps before version 29 store lighting values in their header instead of map variables; they are listed
+as the variables the game makes of them (`lightprecision`, `ambient`, `skylight`, `watercolour` and the others).
+
+**Objects.** Each entity becomes the object in this table, exactly (the Red Faction object does what the entity does)
+or approximately (the nearest counterpart). The report counts both and lists every pickup and the item it became.
+
+| Entity | Games | Red Faction | Match |
+|---|---|---|---|
+| `light` | all | Light, with the entity's colour (one brightness gives a white light); range = the radius at the map's scale. Sauerbraten radius 0 (infinite): the world's width, at least 100 m. Tesseract radius 0 (off) and a `.cgz` radius of 0 or less: left out. A `.cgz` light keeps its stored height inside its cube. Every light is a steady one as the editor places it (below). | approximate |
+| `spotlight` | Sauerbraten, Tesseract | Makes the nearest light within 100 units a spot light pointing at it, its cone twice the entity's angle; without a light near enough, left out. | approximate |
+| `playerstart` | all | Multiplayer respawn point (bots allowed). Sauerbraten and Tesseract team 1 blue, team 2 red; AssaultCube team 0 (CLA) red, team 1 (RVSF) blue; else both teams. | exact |
+| `flag` | Sauerbraten, Tesseract, AssaultCube | `flag_blue` or `flag_red` (Sauerbraten and Tesseract team 1 blue, 2 red; AssaultCube 0 red, 1 blue); a flag of no team is left out. | exact |
+| `jumppad` | Sauerbraten, Tesseract, Cube | Push region with the jump pad (0x40) and mass independent (0x01) flags: a sphere of 12 units (2.5 cubes in Cube) pushing along the launch direction. The strength is the launch speed rescaled so the jump reaches the same height under Red Faction's gravity; how Red Faction's strength relates to speed is not known. | approximate |
+| `mapmodel` | all | Alpine static mesh (below). | approximate |
+| `teleport` | Sauerbraten, Tesseract, Cube | Sphere trigger (any player, unlimited, resets after 0.5 s) of the game's touch distance (16 units; 4 cubes in Cube), centred 1 m above the teleport (in a `.cgz`, above the floor of its cube), linked to its destination's event; script name `Teleporter` and the tag. Its model (below) as a spinning `.vfx` on an Alpine mesh. Without a destination of its tag: left out. | approximate |
+| `teledest` | Sauerbraten, Tesseract, Cube | `AF_Teleport_Player` event 1 m above the destination (in a `.cgz`, above the floor of its cube), facing the destination's yaw; reset velocity on unless an `.ogz` destination keeps the speed; script name `AF_Teleport_Player` and the tag. Only the first destination of a tag in the file is used, as in the game; the others, and destinations no teleport uses, are left out. | approximate |
+| `shells` | Sauerbraten, Cube | `10gauge_ammo` (8) | approximate |
+| `bullets` | Sauerbraten, Cube | `5.56mm_ammo` (42) | approximate |
+| `rockets` | Sauerbraten, Cube | `rocket_launcher_ammo` (6) | approximate |
+| `riflerounds` | Sauerbraten, Cube | `.50cal_ammo` (6) | approximate |
+| `grenades` | Sauerbraten, AssaultCube | `grenades` (3) | approximate |
+| `cartridges` | Sauerbraten | `12mm_ammo` (32) | approximate |
+| `health` | Sauerbraten, Cube, AssaultCube | `Medical Kit` (25) | approximate |
+| `healthboost` | Sauerbraten, Cube | `Multi Super Health` (10, respawn 60 s) | approximate |
+| `greenarmour` | Sauerbraten, Cube | `Suit Repair` (25) | approximate |
+| `yellowarmour` | Sauerbraten, Cube | `Multi Super Armor` (10, respawn 60 s) | approximate |
+| `quaddamage` | Sauerbraten, Cube | `Multi Damage Amplifier` (30, respawn 90 s) | approximate |
+| `clips`, `akimbo` | AssaultCube | `12mm_ammo` (32) | approximate |
+| `ammo` | AssaultCube | `5.56mm_ammo` (42) | approximate |
+| `helmet`, `armour` | AssaultCube | `Suit Repair` (25) | approximate |
+
+**Lights** have the values Red Faction's editor gives a newly placed light, as its stock levels and group files hold
+them for steady lights: flags shadow casting, enabled and initial state on (2; 1 is off, 3 and 4 alternate), not
+dynamic, no fade; on intensity 1, on and off times 1 s without variation, off intensity 0; tube width 4, linear
+dropoff, no intensity at the range's end; a point light's field of view and dropoff 15 degrees (a spot light: its cone,
+no dropoff).
+
+Item counts are in brackets; items respawn after 20 s unless given. Not converted, and listed in the report with the
+reason: map sounds, particles, environment map probes, Tesseract's decals, monsters, single-player triggers and
+checkpoints, capture bases, physics boxes, barrels, platforms and elevators, AssaultCube's ladders, clip boxes and
+player clip boxes. In a `.cgz`, pickups and map models stand on the floor of
+their cube (raised by their elevation), and then items (CTF flags included) and respawn points are raised a further
+1 m (Red Faction metres, whatever the scale) so they clear the floor; lights, map models and jump pads are not
+raised. Entities the game itself does not load are left out.
+
+**Script names.** Every object gets the script name Red Faction's editor gives a new object of its kind: lights,
+items, flags and push regions their class name (`Light`, `Medical Kit`, `flag_blue`, `Push Region`, as in the stock
+levels), respawn points `Multiplayer Respawn Point`, Alpine static meshes `Mesh`. A teleporter's trigger and event carry
+its tag: `Teleporter 2` and `AF_Teleport_Player 2`.
+
+**Teleporters.** The games teleport a player whose feet come within the touch distance of the teleport and put the
+feet at the first destination of its tag in the file. Red Faction's sphere trigger tests the player's origin, and
+`AF_Teleport_Player` puts the origin at the event, so both stand 1 m above the games' points (a standing player's
+origin is about 1 m above the feet; derived, not measured). The event's orientation is the destination's yaw, mapped
+as respawn points are; with reset velocity off (an `.ogz` destination that keeps the speed) Alpine turns the whole
+velocity with the player, where the games keep the speed along the ground. The teleport's model is the game's own
+(`teleporter`; Tesseract `game/teleport`), the map model slot a positive model attribute names, or none for a
+negative one (Cube always draws its own). The games draw it 1 unit above the teleport, turning about the upright axis
+at 100 degrees a second, so it becomes a looping `.vfx` (one per model, named as meshes are): each mesh keyframed with a
+rotation key every quarter turn (0, 4,320, 8,640, 12,960 and 17,280 ticks, no easing) over 54 frames, the effect's
+end frame, where it wraps to the first key's pose. The effect's origin is on the turning axis at the middle of the
+model's height; the mesh object is not turned and does not collide; the game's slight bob is left out. A model the
+install lacks is reported; the trigger and event are placed anyway. The sound a teleport plays is not carried, nor, in
+Sauerbraten and Tesseract, is a map script that decides whether a teleport works (its `can_teleport` hook); the report
+says so (LC109). `AF_Teleport_Player` needs Alpine Faction 1.0.0+, the mesh objects 1.3.0+. With **Teleporters** off in
+Objects to carry, neither triggers nor events are made; with **Map models** off, no teleporter models.
+
+**Map models.** The model a map model slot names is found as the game finds it (Sauerbraten and Tesseract try `md2`,
+`md3`, `md5`, `obj`, `smd`, `iqm`; AssaultCube `md2` then `md3`; Cube `md2`) and its config is run (skins, scale,
+translation, yaw, pitch and roll offsets, the `mapmodel` animation, collision-only meshes, culling). `.md2`, `.md3` and
+`.obj` models convert; `.iqm`, `.md5` and `.smd` models, slots that name no model and models the install lacks are
+listed (LC109) and not placed. Each model is written once as a `.v3m` named after its last folders (within 31
+characters); a size set per placement (Tesseract's size, AssaultCube 1.3's slot scale) is built into the mesh, one
+`.v3m` per size named `<model>_s<percent>.v3m`. Each placement becomes an Alpine static mesh (Alpine Faction 1.3.0+) at
+its position and turn, colliding as a whole mesh unless the game gives it no collision. The mesh's origin is the
+middle of its bounding box, and the object is moved by that middle turned as it is turned, so the mesh shows where the
+game shows it: Red Faction gives an object the room its origin is in and draws it only there, and maps often place a
+model's origin on or just under a floor; a placement whose origin is still inside solid (a solid cube or square, or
+below a `.cgz` floor) is named in an LC109 warning. A model shows one still frame (its `mapmodel` animation's first
+frame, else frame 0); only its first part is converted; meshes the game marks double-sided get double-sided faces;
+normals are computed from the faces (within 60 degrees). AssaultCube and Cube's per-placement texture override is not
+used.
+
+**Also not converted**, and in the report: materials (water, lava, glass, clip, no-clip, game clip, death, alpha, no
+global illumination; the cubes keep their shape), a `.cgz`'s water level and tag clips (LC106), and the sky box (LC108
+names it; set the level's sky in the editor).
+
 ### Level conversion report codes
 
 Every conversion ends with a report: the files written, the counts, and each finding with its code, errors first.
@@ -3154,6 +3371,13 @@ Every conversion ends with a report: the files written, the counts, and each fin
 | LC100 | A Red Faction for N-Gage level: its scale, rooms and brushes, portal boxes that are not portals, and placed files that were not found. |
 | LC101 | Red Faction for N-Gage objects: how they were mapped (classes, spawn points, triggers, the player start's position for a group file), doors and walls placed as geometry, and what has no counterpart. |
 | LC102 | Red Faction for N-Gage textures copied beside the output, not copied, or not found. |
+| LC103 | A Cube engine map: its game, signature and version, title, size in metres and scale (and whether it is the game's), for an `.ogz` the map point at the group file's origin, the brush counts (air, solid, detail; for a `.cgz` the sloped and flat heightfield squares), notes from reading it (versions without a sample map, old forms read approximately), the name of the level information file written beside the group file, and refusals (a map that cannot be read, a bad scale, detail level or name prefix). |
+| LC104 | Cube engine geometry approximated: cubes merged at the detail level, air cubes split for one texture per side, convex and concave cubes as detail brushes, faces of detail brushes the map never shows textured invisible, air boxes cut so no side collects more than 16 corners, corner cubes cut on their diagonal, heightfield slopes, sides with two wall textures, trigger doors and `SEMISOLID` cubes built solid, corner blocks the games draw no floor for and open cubes in the grid's border left solid, brushes placed at the origin. |
+| LC105 | The brush count: above 5,000 (a provisional figure) a warning naming the detail level that would fit (none for a `.cgz`); above 250,000 an error, and nothing is written. |
+| LC106 | Cube engine materials not converted (water, lava, glass, clip and the rest, counted in cubes), a `.cgz`'s water level and tag clips. |
+| LC107 | Cube engine textures: the configs read (a `.cgz`'s embedded one too), not found, and the commands skipped; names found, copied, missing (256 pixels assumed) or unreadable, and textures named by index when there is no install; the name prefix and how many files written beside the group file carry it; the texture, skin and mesh names cut to 31 characters or numbered (old → new, the first 8 and how many more). |
+| LC108 | The Cube engine sky: the map's skybox (not converted) and the number of faces where the map shows the sky, textured `sld_invisible01.tga`. |
+| LC109 | Cube engine objects: what each entity became, exactly or approximately; pickups and their items; light, spot light and jump pad notes; teleporters placed (triggers, events, velocity, the Alpine version they need) and what of them is not carried (sounds, map scripts), teleports without a destination, destinations unused, tags with several destinations, teleporter objects whose origin is inside solid, teleporter models placed (the looping effects) or not placed by reason; map models placed, the meshes written, their sizes, still frames, skins and collision, placements whose origin is inside solid, and those not converted by reason; entities not converted and those the object filter left out. |
 
 ### Levels and groups settings
 
@@ -3169,4 +3393,5 @@ Every conversion ends with a report: the files written, the counts, and each fin
 | **Where the files go** | **Into the packfile, as new entries (one undo step)**, **Next to the source file (or its packfile)**, **Into a folder** with **Browse…**. A level opened from a packfile, or a batch from a packfile's list, goes into the packfile; other levels fall back to the next choice. |
 
 The Convert window remembers its other choices (format, geometry, faces, objects, format options, Red Faction II
-options, Red Faction for N-Gage options, and the brush kind and LOD for meshes).
+options, Red Faction for N-Gage options, the Cube engine options with a scale for each game and whether the name prefix
+was cleared, and the brush kind and LOD for meshes).

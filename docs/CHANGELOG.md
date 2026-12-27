@@ -2,6 +2,10 @@
 
 ## 1.3.0
 
+Maps of the Cube engine games (Cube, AssaultCube, Cube 2: Sauerbraten and Tesseract) convert to group files for Alpine
+Faction's level editor, with their textures, lights, items, map models and teleporters. Meshes get two new checks with
+fixes, glTF export can write TGA textures, and a static mesh imported from glTF keeps its object's origin as its pivot.
+
 **Meshes and animations**
 
 - Added **V3C029** (mesh Problems): triangle planes facing the other way from their triangles, as in a mesh that
@@ -16,6 +20,46 @@
   glTF now pivots on its object's origin, as it was in Blender, instead of on the model origin; an object left at the
   origin pivots on the centre of its bounding box, where RED usually puts it. The geometry stays where it was. An RF
   offset in the glTF (`rf_submesh_offset`, which Cairn and REDUX exports carry) is still kept as it is.
+
+**Levels and groups**
+
+- Added **Cube engine maps** (**File › Import › Group file from Cube engine map…**): Cube 2: Sauerbraten and
+  Tesseract maps (`.ogz`) and Cube and AssaultCube maps (`.cgz`) convert to an editor group file (`.rfg`) for Alpine
+  Faction's level editor, with their textures and map models written beside it. Maps are read and converted only:
+  they do not open in tabs and have no preview; the group file opens in a tab. Pick the map inside its game's install,
+  where Cairn finds the texture settings, images and models. The Convert window's **Cube engine** section sets the
+  scale (Red Faction metres per map unit, or per cube; a default per game, remembered per game), for an `.ogz` the
+  smallest cube kept (higher values give fewer brushes and blockier shapes), whether the textures are copied, the name
+  prefix and the objects to carry. Above 5,000 brushes the report warns (a provisional figure) and, for an `.ogz`,
+  names the smallest-cube value that would fit. Water and the other materials, clips, map and teleport sounds,
+  particles, skeletal models (`.iqm`, `.md5`, `.smd`) and the sky box are not converted. Report codes **LC103** to
+  **LC109**.
+- The map becomes **brushes** as Red Faction's own levels are built: a solid world carved by air brushes, merged into
+  large pieces where each side keeps one texture. The slopes of a `.cgz` are solid brushes, one for each flat patch. The
+  deformed cubes of an `.ogz` are detail brushes, since RED's build leaves holes around sloped solid ones; their faces
+  that nobody can see get the invisible texture `sld_invisible01.tga`, which costs no lightmap. Faces where the map
+  shows the sky get that texture too, without the show-sky flag. An `.ogz` is centred on the middle of its geometry, and
+  the report names the map point at the origin.
+- The map's **objects** become Red Faction ones, named as the editor names new objects: steady lights, respawn points by
+  team, capture-the-flag flags, pickups as the nearest Red Faction items, and jump pads as push regions with the jump pad
+  and mass independent flags. A `.cgz`'s items, flags and respawn points stand 1 m above the floor. Map models (`.md2`,
+  `.md3` and `.obj`) become Alpine static meshes (Alpine Faction 1.3.0+), each model written beside the group file as a
+  `.v3m` with its skins. A mesh's origin is the middle of the model, because the game draws an object only when its
+  origin is inside a room; the report names any still in solid.
+- **Teleporters** (Sauerbraten, Tesseract and Cube) become a sphere trigger of the game's touch distance linked to an
+  `AF_Teleport_Player` event at the destination (Alpine Faction 1.0.0+), named with the teleport's tag. The teleport's
+  model becomes a looping `.vfx` that turns as in the game, on an Alpine mesh object (1.3.0+). As in the game, a tag with
+  several destinations sends to the first in the file; teleports and destinations without a partner are reported.
+- The **name prefix** (by default the map's first four letters or digits and `_`, e.g. `anot_` for `another_way.ogz`;
+  clear it for none) goes before the name of every texture, skin and mesh the conversion writes, so they do not clash
+  with another installed map's files. Stock Red Faction textures keep their names. Every name is kept to 31 characters
+  with its extension, and a file of the same name with other content is never written over: the new one takes a
+  numbered name.
+- A **level information file** (`another_way_info.txt` beside `another_way.rfg`) lists what the map says about itself,
+  to read while filling in the level properties, which a group file cannot carry: the source, scale and map point at
+  the origin, the title, sunlight (colour and direction), ambient and sky light, fog, sky, water, every other map
+  variable, the entities by kind and what the conversion made. A later conversion replaces Cairn's own file; any other
+  file of that name is left alone.
 
 ## 1.2.0
 

@@ -13,7 +13,8 @@ namespace Cairn.Lvl.Ui;
 /// <summary>
 /// Meshes (.v3m, .v3c), glTF (.gltf, .glb) and OBJ files to editor group files (.rfg): Convert to… on a mesh tab or a
 /// packfile entry, and File › Import › Group file from glTF, OBJ or mesh… for a file on disk (the group file opens in a
-/// tab when it is written to a folder).
+/// tab when it is written to a folder). Cube engine maps take the same path from their own Import command
+/// (<c>LvlModule.Cube.cs</c>).
 /// </summary>
 public sealed partial class LvlModule
 {
@@ -55,18 +56,21 @@ public sealed partial class LvlModule
     }
 
     /// <summary>
-    /// Converts a mesh, glTF or OBJ file on disk to a group file: with the Convert window (and the group file opened in a
-    /// tab afterwards), or with <paramref name="choice"/> and no dialog. Returns the group file written, or null.
+    /// Converts a mesh, glTF, OBJ file or Cube engine map on disk to a group file: with the Convert window (and the group
+    /// file opened in a tab afterwards), or with <paramref name="choice"/> and no dialog. A Cube engine map's textures and
+    /// configs come from the game install it sits in, or from <paramref name="cubeInstall"/> (its folders searched in
+    /// order as one install). Returns the group file written, or null.
     /// </summary>
-    public async Task<string?> ConvertFileToRfgAsync(string path, LvlConvertChoice? choice = null)
+    public async Task<string?> ConvertFileToRfgAsync(string path, LvlConvertChoice? choice = null, IReadOnlyList<string>? cubeInstall = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         string name = Path.GetFileName(path);
-        if (!IsMeshSource(name) || !RfgAvailable)
+        if (!(IsMeshSource(name) || IsCubeMap(name)) || !RfgAvailable)
         {
-            base.Shell.Dialogs.ShowError($"Could not convert {name}", "Only glTF (.gltf, .glb), OBJ and mesh (.v3m, .v3c) files convert to group files.");
+            base.Shell.Dialogs.ShowError($"Could not convert {name}", "Only glTF (.gltf, .glb), OBJ and mesh (.v3m, .v3c) files and Cube engine maps (.ogz, .cgz) convert to group files.");
             return null;
         }
+        if (IsCubeMap(name)) return await ConvertCubeMapAsync(Path.GetFullPath(path), choice, cubeInstall);
         byte[] bytes;
         try { bytes = await Task.Run(() => AtomicFile.ReadAllBytes(path, MaxMeshSourceBytes)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AssetFormatException or ArgumentException or NotSupportedException)
@@ -101,7 +105,7 @@ public sealed partial class LvlModule
         var sibling = request.ReadSibling;
         var job = new LvlJob(name, _ => throw new InvalidOperationException("A mesh is not read as a level."), _ => null)
         {
-            Direct = (import, ct) => MeshToRfg(bytes, name, path, sibling, import, ct),
+            Direct = (chosen, ct) => MeshToRfg(bytes, name, path, sibling, chosen.Import, ct),
         };
         var add = request.AddToArchive is { } addToArchive ? (Func<string, IReadOnlyList<(string Name, byte[] Bytes)>, bool, IReadOnlyList<string>?>)addToArchive : null;
         var outcomes = await RunJobsAsync([job], choice, add, request.ArchiveEntryNames, packfile, nextTo, request.Interactive, null);

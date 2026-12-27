@@ -111,6 +111,71 @@ internal static class LvlHelp
              "add lights and build the lighting in the editor (the report counts the flare sprites that mark the lamps). " +
              "What has no counterpart (some enemies, death and damage volumes, sprites, particle emitters, lights) is listed " +
              "in the report.");
+        Heading("Cube engine maps");
+        Para("Maps of the Cube engine games convert to group files: Cube and AssaultCube (.cgz), Cube 2: Sauerbraten and " +
+             "Tesseract (.ogz). Use File > Import > Group file from Cube engine map… and pick the map inside its game's install: " +
+             "its textures and texture settings are found there. Maps do not open in tabs and have no preview; the group file " +
+             "opens in a tab once it is written to a folder.");
+        Para("The map's world becomes solid rock carved by air brushes, as Red Faction's levels are built: open space becomes " +
+             "air brushes, merged into larger pieces where each side keeps one texture. Faces where the map shows the sky " +
+             "(in a Sauerbraten or Tesseract map also the edge of the world) are ordinary faces with Red Faction's invisible " +
+             "texture, sld_invisible01.tga, and no show-sky flag; that texture is the game's own, so it is not copied.");
+        Para("In a Sauerbraten or Tesseract map, the deformed cubes become detail brushes inside the air carved for them, " +
+             "because RED's build leaves holes around sloped solid brushes. Detail brushes are drawn and collided with, but " +
+             "never seal a room. Their faces nobody can see (against solid or the next cube's face) get the invisible " +
+             "texture, so RED spends no lightmap on them. An air box is cut in two where a side could gather more corners " +
+             "than RED keeps in one face (16), and the group file is centred on the map's geometry, because RED's build also " +
+             "leaves holes more than 1,024 m from the origin; the report names the map point at the origin.");
+        Para("In a Cube or AssaultCube map, corner cubes join the air beside them (air brushes of up to eight sides, a " +
+             "straight diagonal wall usually one face), and each flat patch of a slope, such as a ramp, is one solid brush. " +
+             "Cube's trigger doors are built closed.");
+        Para("The Convert window's Cube engine section sets the Red Faction metres per map unit (per cube for Cube and " +
+             "AssaultCube; each game has its own default: Sauerbraten 0.125, from the game's own 8 units to a metre, " +
+             "Tesseract 0.09375, AssaultCube 0.375 and Cube 0.4375, derived from the player's size; Default scale puts it " +
+             "back), for a Sauerbraten or Tesseract map the smallest cube kept (1 keeps every cube; 2 to 16 merge smaller cubes " +
+             "into larger ones, for fewer brushes and blockier shapes), whether the textures are copied beside the group file " +
+             "as .tga (on at first), the name prefix (below), and the objects to carry: lights, items and flags, spawn " +
+             "points, jump pads, teleporters and map models. The scale is remembered for each game. A large map at full " +
+             "detail takes up to half a minute; Cancel stops it.");
+        Para("Lights keep their colour and take their radius as range, and are steady lights as the editor places them " +
+             "(initially on, shadow casting, not dynamic); player starts become multiplayer respawn points by team; flags " +
+             "become capture-the-flag flags; pickups become the nearest Red Faction items; jump pads become push regions " +
+             "with the jump pad and mass independent flags (their strength is an estimate). Map models (.md2, .md3 and " +
+             ".obj) become Alpine static meshes (Alpine Faction 1.3.0+), each model written once beside the group file as a " +
+             ".v3m with its skins as .tga; they show one still frame. Each mesh's origin is the middle of the model, so a " +
+             "model placed on or under a floor still draws in game (the game draws an object only when its origin is inside a " +
+             "room); the report names any whose origin is still in solid. In a " +
+             "Cube or AssaultCube map, items, flags and respawn points stand 1 m above the floor so they clear it. Every " +
+             "object gets the script name the editor gives a new one: its class name (Light, Medical Kit, Push Region), " +
+             "Multiplayer Respawn Point for respawn points and Mesh for static meshes.");
+        Para("Teleporters (Sauerbraten, Tesseract and Cube): each teleport becomes a sphere trigger for any player, as far-" +
+             "reaching as the game's teleport, linked to an Alpine AF_Teleport_Player event at its destination that puts the " +
+             "player there standing, facing the destination's way; both are named with the teleport's tag (Teleporter 2, " +
+             "AF_Teleport_Player 2), and they stand 1 m above the game's points because Red Faction tests and places the " +
+             "player's middle, not the feet. A tag with several destinations sends to the first in the file, as in the game; " +
+             "teleports and destinations without a partner are listed in the report. With Map models on, the teleport's model " +
+             "becomes a looping .vfx on an Alpine mesh object, turning at the game's 100 degrees a second (without the game's " +
+             "slight bob). The sound a teleport plays and map scripts that decide whether it works are not carried. The event " +
+             "needs Alpine Faction 1.0.0+, the mesh object 1.3.0+.");
+        Para("The Name prefix (at first the map's first four letters or digits and _, e.g. anot_ for another_way.ogz) goes " +
+             "before the name of every texture, skin and mesh the conversion writes and every reference to them, so they do " +
+             "not clash with another installed map's files: the game finds files by name in all packfiles. Stock Red Faction " +
+             "textures keep their names. Up to 8 letters, digits, _ or -; clear it for none (a cleared prefix stays off for " +
+             "the next map). Every name is kept to 31 characters with its extension, as the game does not find a longer " +
+             "texture name: a long name is shortened after the prefix, and the report lists the names shortened.");
+        Para("A texture or mesh is never written over a file of the same name with other content: the new one takes a " +
+             "numbered name (wall_2.tga), and the group file uses it. Convert each map into its own folder to keep its files " +
+             "together.");
+        Para("A group file cannot carry level properties, so a text file named after it (another_way_info.txt beside " +
+             "another_way.rfg) lists what the map says about itself, to read while filling in the level properties in the " +
+             "editor: the source, scale and the map point at the origin, the title, sunlight (colour, and the direction in " +
+             "Red Faction's axes), ambient and sky light, fog in units and metres, the sky, water, every other map variable " +
+             "as stored, the entities by kind and what the conversion made. Items the map does not set say \"not set\" with " +
+             "the game's default. A later conversion replaces Cairn's own file; any other file of that name is left alone.");
+        Para("The report (codes LC103 to LC109) lists the brush counts, what was merged, the textures found and copied, and " +
+             "how each object converted. Above 5,000 brushes (a provisional figure) it warns, and for a Sauerbraten or " +
+             "Tesseract map names the smallest-cube value that would bring it under. Not converted: sounds, particles, water, " +
+             "lava, glass and clip volumes (counted in the report), .iqm, .md5 and .smd models, and the sky box (set the level's sky in the editor).");
         Heading("Where levels load from");
         Para("Red Faction and Alpine Faction load levels from packfiles (.vpp). A converted or extracted file on disk is for other " +
              "tools; to play a level, it has to be in a packfile the game loads.");

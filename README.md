@@ -46,6 +46,8 @@ for menus, settings, problem codes and format limits.
 | `.pr3` Red Faction for N-Gage particle system | ✓ | | | | Facts only |
 | `.pcx` image | ✓ | | | | Convert to DDS |
 | `.xm` FastTracker 2 music | ✓ | | | | Any XM file; convert to WAV or Ogg Vorbis |
+| `.ogz` Cube 2: Sauerbraten and Tesseract map | | | | | Convert to `.rfg` with its textures and map models (File › Import) |
+| `.cgz` Cube and AssaultCube map | | | | | Convert to `.rfg` with its textures and map models (File › Import) |
 
 ## Modules
 
@@ -68,7 +70,8 @@ for menus, settings, problem codes and format limits.
 - **Sounds**: waveform and playback for PC and PS2 sounds and XM music, and conversion to WAV or Ogg Vorbis.
 - **Levels & groups (RFL, RFG)**: read-only levels (Red Faction, Alpine Faction, Red Faction II and Red Faction for
   N-Gage) and editor group files with their facts and a 3D preview, and conversion to glTF, OBJ, static meshes and
-  group files for Alpine Faction's level editor; meshes, glTF and OBJ files convert to group files too.
+  group files for Alpine Faction's level editor; meshes, glTF and OBJ files, and Cube engine maps (Cube, AssaultCube,
+  Cube 2: Sauerbraten, Tesseract), convert to group files too.
 
 **File › Convert to…** lists every conversion Cairn offers for the file in front. Every module has live problem checks
 against what the engine actually does, most with one-click fixes. Cairn also offers per-extension file associations,
@@ -76,7 +79,7 @@ light and dark themes, and crash recovery.
 
 Red Faction II levels, meshes, animations, effects and packfile groups (`.toc_group`) are read only: Cairn previews, extracts
 and converts them, and never writes them. The same goes for Red Faction for N-Gage's archive (`.cfl`) and its scenes
-(`.xff`) and particle systems (`.pr3`).
+(`.xff`) and particle systems (`.pr3`). Cube engine maps (`.ogz`, `.cgz`) are only converted, never written.
 
 ## Requirements
 
