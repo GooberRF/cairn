@@ -71,6 +71,7 @@ public sealed partial class VppModule : IArchiveEntryTarget
             // a read-only Red Faction II group takes no files: converters then write to a folder only
             AddFiles = doc.IsReadOnly ? null : (label, files, replace) => AddToPackfile(doc, label, files, replace) ?? [],
             AllEntries = [.. doc.Current.Items.Select(i => new ArchiveBatchEntry(i.Name, i.Size, () => i.Source.ReadAll()))],
+            FirstEntryWins = doc.IsReadOnly,
         };
         string? summary = await converter.ConvertAsync(request);
         if (summary is not null) doc.Notice = summary;

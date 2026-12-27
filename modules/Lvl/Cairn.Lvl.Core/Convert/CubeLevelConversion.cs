@@ -130,7 +130,7 @@ public static class CubeLevelConversion
     {
         ArgumentNullException.ThrowIfNull(prepared);
         if (prepared.Level is null)
-            return new LvlConversion(LvlConvertTarget.Rfg, new LvlConvertReport { Issues = prepared.Issues }, null, null, null);
+            return new LvlConversion(LvlConvertTarget.Rfg, new LvlConvertReport { Issues = prepared.Issues }, null, null);
         var input = new LvlConvertInput { Name = sourceName, Level = prepared.Level };
         // brushes go over whole, so the face filter (which applies to compiled geometry) is cleared
         var rfg = options with { Target = LvlConvertTarget.Rfg, Geometry = LvlGeometryChoice.Brushes, ExcludedFaceClasses = RfFaceClass.Normal, IncludeNormalFaces = true };
@@ -173,21 +173,7 @@ public static class CubeLevelConversion
         }
 
         // Texture slots from the install the map sits in (or the folders given).
-        var roots = installRoots ?? (File.Exists(mapPath) ? [CubeInstall.Find(mapPath, map.Game).Root] : []);
-        CubeTextures slots;
-        CubeFiles? images = null;
-        bool hasInstall = false;
-        if (roots.Count > 0)
-        {
-            var scripts = CubeFiles.FromFolders(roots);
-            images = CubeFiles.FromFolders(roots, MaxImageBytes);
-            hasInstall = scripts.Exists(CubeInstall.DefaultSettings(map.Game));
-            slots = CubeTextures.ForMap(map, mapPath, new CubeInstall(map.Game, roots[0], hasInstall), scripts, ct);
-        }
-        else
-        {
-            slots = CubeTextures.Empty(map.Game);
-        }
+        var (slots, images, hasInstall) = SlotsOf(map, mapPath, installRoots, ct);
         ct.ThrowIfCancellationRequested();
 
         var (builder, plan) = OgzBrushBuilder.Plan(map.Octree, cube.DetailLevel, ct);
@@ -229,6 +215,59 @@ public static class CubeLevelConversion
         InfoReport(name, r);
         return new CubePrepared(level, r.Build().Issues, [.. textures.SideFiles, .. meshes.Files], models, counts) { Space = space, Info = info };
     }
+
+    /// <summary>
+    /// What the configs a map runs set (texture slots, map models, sky), the images of its install (null without one),
+    /// and whether the install's own settings were found. See <see cref="ConvertOgz"/> for the parameters.
+    /// </summary>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static (CubeTextures Slots, CubeFiles? Images, bool HasInstall) SlotsOf(OgzMap map, string mapPath, IReadOnlyList<string>? installRoots, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        var roots = Roots(map.Game, mapPath, installRoots);
+        if (roots.Count == 0) return (CubeTextures.Empty(map.Game), null, false);
+        var scripts = CubeFiles.FromFolders(roots);
+        bool hasInstall = scripts.Exists(CubeInstall.DefaultSettings(map.Game));
+        return (CubeTextures.ForMap(map, mapPath, new CubeInstall(map.Game, roots[0], hasInstall), scripts, ct), CubeFiles.FromFolders(roots, MaxImageBytes), hasInstall);
+    }
+
+    /// <summary>The same for a <c>.cgz</c> map, whose embedded configs run too.</summary>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static (CgzTextures Slots, CubeFiles? Images, bool HasInstall) SlotsOf(CgzMap map, string mapPath, IReadOnlyList<string>? installRoots, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        var roots = Roots(map.Game, mapPath, installRoots);
+        if (roots.Count == 0) return (CgzTextures.Empty(map), null, false);
+        var scripts = CubeFiles.FromFolders(roots);
+        bool hasInstall = scripts.Exists(CubeInstall.DefaultSettings(map.Game));
+        return (CgzTextures.ForMap(map, mapPath, new CubeInstall(map.Game, roots[0], hasInstall), scripts, ct), CubeFiles.FromFolders(roots, MaxImageBytes), hasInstall);
+    }
+
+    /// <summary>The images of the texture slots a map's brushes show (the sky left out), each once, by name; none without slots.</summary>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static IReadOnlyList<string> TexturesOf(OgzMap map, CubeTextures slots, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(slots);
+        if (slots.SlotCount == 0) return [];
+        var (builder, plan) = OgzBrushBuilder.Plan(map.Octree, new CubeConvertOptions().DetailLevel, ct);
+        return Images(builder.UsedTextures(plan), slots.Resolve);
+    }
+
+    /// <summary>The same for a <c>.cgz</c> map.</summary>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static IReadOnlyList<string> TexturesOf(CgzMap map, CgzTextures slots, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(slots);
+        return slots.SlotCount == 0 ? [] : Images(CgzBrushBuilder.UsedTextures(CgzBrushBuilder.Plan(map, ct: ct), ct), slots.Resolve);
+    }
+
+    private static IReadOnlyList<string> Images(IEnumerable<int> used, Func<int, CubeFaceTexture> resolve) =>
+        [.. used.Distinct().Select(resolve).Where(t => !t.IsSky).Select(t => t.Image).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+
+    private static IReadOnlyList<string> Roots(CubeGame game, string mapPath, IReadOnlyList<string>? installRoots) =>
+        installRoots ?? (File.Exists(mapPath) ? [CubeInstall.Find(mapPath, game).Root] : []);
 
     /// <summary>The report's line naming the level information file (<see cref="CubeLevelInfo"/>).</summary>
     private static void InfoReport(string mapName, LvlReportBuilder r)
@@ -391,21 +430,7 @@ public static class CubeLevelConversion
         }
 
         // Texture slots from the install the map sits in (or the folders given), then the map's embedded configs.
-        var roots = installRoots ?? (File.Exists(mapPath) ? [CubeInstall.Find(mapPath, map.Game).Root] : []);
-        CgzTextures slots;
-        CubeFiles? images = null;
-        bool hasInstall = false;
-        if (roots.Count > 0)
-        {
-            var scripts = CubeFiles.FromFolders(roots);
-            images = CubeFiles.FromFolders(roots, MaxImageBytes);
-            hasInstall = scripts.Exists(CubeInstall.DefaultSettings(map.Game));
-            slots = CgzTextures.ForMap(map, mapPath, new CubeInstall(map.Game, roots[0], hasInstall), scripts, ct);
-        }
-        else
-        {
-            slots = CgzTextures.Empty(map);
-        }
+        var (slots, images, hasInstall) = SlotsOf(map, mapPath, installRoots, ct);
         ct.ThrowIfCancellationRequested();
 
         var space = new CubeSpace(map.Game, map.Grid.Size, scale, 4);
@@ -451,7 +476,8 @@ public static class CubeLevelConversion
         return new CubePrepared(level, r.Build().Issues, [.. textures.SideFiles, .. meshes.Files], models, counts) { Space = space, Info = info };
     }
 
-    internal static string GameName(CubeGame game) => game switch
+    /// <summary>The game's name in words.</summary>
+    public static string GameName(CubeGame game) => game switch
     {
         CubeGame.Cube1 => "Cube 1",
         CubeGame.AssaultCube => "AssaultCube",

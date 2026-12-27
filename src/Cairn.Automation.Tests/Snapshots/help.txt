@@ -1,0 +1,44 @@
+Inspects, checks, converts and packs Red Faction asset files. Files are judged by how Alpine Faction
+loads them.
+
+Usage: cairn-cli <command> [arguments]
+
+Commands:
+  info         Shows the version, the game folder and how it was found, the search order for assets,
+               the formats this build handles, and what is unavailable and why.
+  list         Lists a folder, or the entries of a packfile or archive (.vpp, .toc_group, .cache,
+               .cfl): name, format, size and a one-line description such as an image's size or a
+               sound's length.
+  inspect      Shows what one file is: format, version, dimensions, counts and the files it refers
+               to, with its SHA-256.
+  check        Checks a file, every file of a folder, or a packfile or archive with the same rules
+               as Cairn's Problems panel, and lists the findings, worst first.
+  resolve      Shows where the game finds an asset by name, which other copies that one hides, and
+               the order in which places are searched.
+  read         Prints the text of a table (.tbl) or animated texture (.atx) with line numbers, its
+               encoding, its newline style and its SHA-256.
+  conversions  Lists what a file can be converted to, whether each conversion loses anything, and
+               its options with their defaults.
+  write        Changes the text of a table (.tbl) or animated texture (.atx), or creates one,
+               keeping its encoding and newline style. Writes files.
+  fix          Applies the repairs that check offers and that need no person to choose anything,
+               then checks the file again. Writes files.
+  convert      Converts a file, or an entry of a packfile or archive, to another format and lists
+               the files written, with notes on anything lost. Writes files.
+  extract      Copies entries of a packfile or archive to a folder. Writes files.
+  pack         Builds a packfile (.vpp) from files, or from another packfile with entries added,
+               replaced and removed. Writes files.
+  rules        Explains the rule codes that check reports: title, severity and what to do about
+               each.
+  schema       Shows what a game table holds: its sections, and their fields with types and order.
+  help         Shows the commands, or one command's arguments.
+
+Exit codes:
+  0            success
+  1            the command ran and failed
+  2            bad command line
+  4            a file could not be read or written, or a path is outside the allowed folders, or the
+               game folder is needed and not known
+  5            check --fail-on found a finding at or above that severity
+
+Use "cairn-cli help <command>" for a command's arguments.

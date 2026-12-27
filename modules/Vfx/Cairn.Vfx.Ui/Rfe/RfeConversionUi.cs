@@ -4,6 +4,7 @@ using Cairn.Formats.Imaging;
 using Cairn.Rfa.Formats.Legacy;
 using Cairn.Rfa.Linting;
 using Cairn.Ui.Modules;
+using Cairn.Vfx.Interchange;
 using Cairn.Vfx.Linting;
 using Cairn.Vfx.Rfe;
 using Cairn.Vfx.Ui.Dialogs;
@@ -27,8 +28,7 @@ public sealed record RfeConvertChoice(string Folder, Rf2TextureMode Textures = R
 public sealed class RfeConversionUi(IShellContext shell)
 {
     /// <summary>The Convert to target.</summary>
-    public static ConversionTarget Target { get; } = new(".vfx", "Red Faction effect (.vfx)",
-        "Convert to a Red Faction effect (version 0x40006): meshes and materials exactly, particles as closely as Red Faction allows, with a report of what was approximated; the window asks where to write it", true);
+    public static ConversionTarget Target { get; } = ConversionTarget.From(VfxConversions.RfeTarget);
 
     /// <summary>True for a name the conversion takes (<c>.rfe</c>).</summary>
     public static bool IsRfeName(string? name) => RfeReader.HasExtension(name);
@@ -121,9 +121,7 @@ public sealed class RfeConversionUi(IShellContext shell)
                 if (choice is null) return null;
             }
         }
-        var all = request.AllEntries.Count > 0 ? request.AllEntries : request.Entries;
-        var byName = new Dictionary<string, ArchiveBatchEntry>(StringComparer.OrdinalIgnoreCase);
-        foreach (var e in all) byName.TryAdd(e.Name, e);
+        var byName = request.EntriesByName();
         byte[]? Read(string n)
         {
             try { return byName.TryGetValue(n, out var e) ? e.Read() : null; }
@@ -182,10 +180,7 @@ public sealed class RfeConversionUi(IShellContext shell)
     }
 
     /// <summary>The report as Problems lists it (information).</summary>
-    public static IReadOnlyList<VfxDiagnostic> Diagnostics(RfeConversion conversion, string source) =>
-        [.. conversion.Notes.Select(n => new VfxDiagnostic(n.Kind switch { RfeNoteKind.Approximated => "RFE002", RfeNoteKind.Dropped => "RFE003", _ => "RFE001" },
-            DiagnosticSeverity.Info, n.ToString(),
-            $"From the conversion of the Red Faction II effect {source}. Check approximated and dropped behaviour in the game.", VfxLocation.Document))];
+    public static IReadOnlyList<VfxDiagnostic> Diagnostics(RfeConversion conversion, string source) => VfxConversions.Diagnostics(conversion, source);
 
     private void Open(string path, RfeConversion conversion)
     {

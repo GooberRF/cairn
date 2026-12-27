@@ -6,18 +6,17 @@ namespace Cairn.Tbl.Tests;
 /// <summary>A table's bytes and where they came from.</summary>
 public sealed record TableSample(string Origin, string FileName, byte[] Bytes, bool IsStock);
 
-/// <summary>Stock tables from the research folder and every .tbl inside the game folder's packfiles.</summary>
+/// <summary>The stock tables folder's files and every .tbl inside the game folder's packfiles.</summary>
 internal static class TestData
 {
     private static readonly Lazy<IReadOnlyList<TableSample>> LazyGame = new(LoadGame);
 
-    /// <summary>The decompiled stock tables folder, or null.</summary>
-    public static string? StockFolder =>
-        LocalPaths.Research is { } r && Path.Combine(r, "rfa_workbench", "rf_decomp", "tables") is var p && Directory.Exists(p) ? p : null;
+    /// <summary>The stock tables folder (<see cref="LocalPaths.StockTables"/>), or null.</summary>
+    public static string? StockFolder => LocalPaths.StockTables;
 
     public static string? GameDirectory => LocalPaths.GameDirectory is { } g && Directory.Exists(g) ? g : null;
 
-    /// <summary>The stock *.tbl files (empty when the research data is absent).</summary>
+    /// <summary>The stock *.tbl files (empty when the folder is not configured).</summary>
     public static IReadOnlyList<TableSample> Stock() => StockFolder is { } f
         ? [.. Directory.GetFiles(f, "*.tbl").Order(StringComparer.OrdinalIgnoreCase).Select(p => new TableSample(p, Path.GetFileName(p), File.ReadAllBytes(p), true))]
         : [];

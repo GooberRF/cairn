@@ -4,7 +4,6 @@ using Cairn.Lvl.Reading;
 using Cairn.Lvl.Writing;
 using Cairn.Rfa.Formats.V3d;
 using Cairn.Vfx.Formats;
-using Cairn.Workspace;
 
 namespace Cairn.Lvl.Conversion;
 
@@ -24,8 +23,8 @@ internal static class CubeSideFiles
     /// <summary>A side file under its final name, and whether the folder already holds it (same bytes, not written again).</summary>
     public readonly record struct Placed(LvlSideFile File, bool Reused);
 
-    /// <summary>Names <paramref name="sides"/> against <paramref name="folder"/>; <c>Renames</c> maps each changed name to its new one.</summary>
-    public static (ImmutableArray<Placed> Files, IReadOnlyDictionary<string, string> Renames) Resolve(string folder, ImmutableArray<LvlSideFile> sides, RfGroupFile group)
+    /// <summary>Names <paramref name="sides"/> against <paramref name="folder"/> (null: an empty one); <c>Renames</c> maps each changed name to its new one.</summary>
+    public static (ImmutableArray<Placed> Files, IReadOnlyDictionary<string, string> Renames) Resolve(string? folder, ImmutableArray<LvlSideFile> sides, RfGroupFile group)
     {
         var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         // every name the group file or this conversion already uses stays out of the numbering
@@ -64,8 +63,9 @@ internal static class CubeSideFiles
     private enum Holds { Nothing, Same, Other }
 
     /// <summary>What the folder holds under the side file's name: nothing, the same bytes, or other bytes.</summary>
-    private static Holds Held(string folder, LvlSideFile side)
+    private static Holds Held(string? folder, LvlSideFile side)
     {
+        if (folder is null) return Holds.Nothing;
         var info = new FileInfo(Path.Combine(folder, side.FileName));
         if (!info.Exists) return Holds.Nothing;
         return info.Length == side.Bytes.Length && File.ReadAllBytes(info.FullName).AsSpan().SequenceEqual(side.Bytes) ? Holds.Same : Holds.Other;
@@ -74,10 +74,10 @@ internal static class CubeSideFiles
     /// <summary>
     /// The name the level information file (<see cref="CubeLevelInfo"/>) takes beside a group file: <c>&lt;stem&gt;_info.txt</c>
     /// when the folder has no such file or holds Cairn's own there (its first line is the text's, the header naming Cairn
-    /// and the map), which is replaced; otherwise the side-file rule: the first numbered name (<c>&lt;stem&gt;_info_2.txt</c>
+    /// and the map), which is replaced, and for a null <paramref name="folder"/>; otherwise the side-file rule: the first numbered name (<c>&lt;stem&gt;_info_2.txt</c>
     /// ...) that is free or holds Cairn's own. The name is not an asset name: no prefix, no length limit.
     /// </summary>
-    public static string InfoName(string folder, string groupPath, byte[] bytes)
+    public static string InfoName(string? folder, string groupPath, byte[] bytes)
     {
         int end = bytes.AsSpan().IndexOfAny((byte)'\r', (byte)'\n');
         var header = end < 0 ? bytes : bytes[..end];
@@ -85,7 +85,7 @@ internal static class CubeSideFiles
         for (int n = 1; ; n++)
         {
             string name = n == 1 ? stem + ".txt" : $"{stem}_{n}.txt";
-            if (IsFreeOrOwn(Path.Combine(folder, name), header)) return name;
+            if (folder is null || IsFreeOrOwn(Path.Combine(folder, name), header)) return name;
         }
     }
 
@@ -157,43 +157,22 @@ public sealed partial class LvlConversion
     internal LvlConversion WithCubeSideFiles(ImmutableArray<LvlConvertIssue> issues, ImmutableArray<LvlSideFile> sides, string? info = null)
     {
         var prepared = WithPreparation(issues, []);
-        if (prepared.Output is not RfGroupFile group || prepared._write is null || (sides.IsEmpty && info is null)) return prepared;
-        var write = prepared._write;
-        static string FolderOf(string path) => Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
+        if (prepared.Output is not RfGroupFile group || !prepared.HasOutput || (sides.IsEmpty && info is null)) return prepared;
+        var main = prepared._files!;
         byte[]? infoBytes = info is null ? null : CubeLevelInfo.Bytes(info);
-        IEnumerable<string> Info(string path) => infoBytes is null ? [] : [Path.Combine(FolderOf(path), CubeSideFiles.InfoName(FolderOf(path), path, infoBytes))];
-        return new LvlConversion(Target, prepared.Report, group,
-            path =>
+        return new LvlConversion(Target, prepared.Report, group, (name, folder) =>
+        {
+            var (placed, renames) = CubeSideFiles.Resolve(folder, sides, group);
+            var files = new List<LvlOutputFile>();
+            if (renames.Count == 0) files.AddRange(main(name, folder));
+            else files.Add(new LvlOutputFile(name, RfgWriter.Write(CubeSideFiles.Rename(group, renames), new RfgWriteOptions { Version = RfgReader.AlpineVersion }).Bytes));
+            files.AddRange(placed.Select(p => new LvlOutputFile(p.File.FileName, p.File.Bytes, p.Reused ? LvlOutputState.Held : LvlOutputState.Free)));
+            if (infoBytes is not null)
             {
-                string folder = FolderOf(path);
-                var (placed, renames) = CubeSideFiles.Resolve(folder, sides, group);
-                var files = new List<string>();
-                if (renames.Count == 0) files.AddRange(write(path));
-                else
-                {
-                    string full = Path.GetFullPath(path);
-                    Directory.CreateDirectory(folder);
-                    AtomicFile.WriteAllBytes(full, RfgWriter.Write(CubeSideFiles.Rename(group, renames), new RfgWriteOptions { Version = RfgReader.AlpineVersion }).Bytes);
-                    files.Add(full);
-                }
-                Directory.CreateDirectory(folder);
-                foreach (var (side, reused) in placed)
-                {
-                    string target = Path.Combine(folder, side.FileName);
-                    if (!reused) AtomicFile.WriteAllBytes(target, side.Bytes);
-                    files.Add(target);
-                }
-                foreach (string target in Info(path))
-                {
-                    AtomicFile.WriteAllBytes(target, infoBytes!);
-                    files.Add(target);
-                }
-                return files;
-            },
-            path =>
-            {
-                string folder = FolderOf(path);
-                return [Path.GetFullPath(path), .. CubeSideFiles.Resolve(folder, sides, group).Files.Select(p => Path.Combine(folder, p.File.FileName)), .. Info(path)];
-            });
+                string infoName = CubeSideFiles.InfoName(folder, name, infoBytes);
+                files.Add(new LvlOutputFile(infoName, infoBytes, folder is not null && File.Exists(Path.Combine(folder, infoName)) ? LvlOutputState.Own : LvlOutputState.Free));
+            }
+            return files;
+        });
     }
 }

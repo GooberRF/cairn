@@ -328,24 +328,13 @@ public sealed class VbmModule : ModuleBase, IAssetConverter
 
     private static bool IsVbmName(string name) => name.EndsWith(".vbm", StringComparison.OrdinalIgnoreCase);
 
-    private static VbmExportFormat? FormatFor(string extension) => extension.ToLowerInvariant() switch
-    {
-        ".tga" => VbmExportFormat.Tga,
-        ".png" => VbmExportFormat.Png,
-        _ => null,
-    };
+    private static VbmExportFormat? FormatFor(string extension) => VbmFrameExport.FormatOf(extension);
 
     /// <inheritdoc/>
     public bool CanConvert(string sourceName, string targetExtension) => IsVbmName(sourceName) && FormatFor(targetExtension) is not null;
 
     /// <inheritdoc/>
-    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName) => IsVbmName(sourceName)
-        ?
-        [
-            new(".tga", "Frames as TGA images", "Write the frames as Targa images (one file per frame); the frame rate is not kept", true),
-            new(".png", "Frames as PNG images", "Write the frames as PNG images (one file per frame); the frame rate is not kept", true),
-        ]
-        : [];
+    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName) => IsVbmName(sourceName) ? [.. VbmFrameExport.Targets.Select(ConversionTarget.From)] : [];
 
     /// <summary>
     /// The export window over the tab (or over the bytes of a packfile entry), starting at the chosen format; without a

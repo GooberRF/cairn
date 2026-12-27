@@ -18,17 +18,19 @@ public static partial class LvlConverter
     /// <param name="sourceName">The source file name.</param>
     /// <param name="options">What meshes become; null uses the defaults.</param>
     /// <param name="cancellationToken">Stops the conversion.</param>
+    /// <param name="missingLibraries">Material libraries the file names that could not be read (reported).</param>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public static LvlConversion ObjToRfg(ObjDocument obj, MtlDocument? materials, string sourceName, RfgImportOptions? options = null, CancellationToken cancellationToken = default)
+    public static LvlConversion ObjToRfg(ObjDocument obj, MtlDocument? materials, string sourceName, RfgImportOptions? options = null, CancellationToken cancellationToken = default,
+        IReadOnlyList<string>? missingLibraries = null)
     {
         ArgumentNullException.ThrowIfNull(obj);
         ArgumentException.ThrowIfNullOrEmpty(sourceName);
-        return new RfgFromObj(obj, materials, sourceName, options ?? new RfgImportOptions(), cancellationToken).Run();
+        return new RfgFromObj(obj, materials, sourceName, options ?? new RfgImportOptions(), cancellationToken, missingLibraries ?? []).Run();
     }
 }
 
 /// <summary>OBJ to group file (see <see cref="LvlConverter.ObjToRfg"/>).</summary>
-internal sealed class RfgFromObj(ObjDocument obj, MtlDocument? mtl, string sourceName, RfgImportOptions options, CancellationToken ct)
+internal sealed class RfgFromObj(ObjDocument obj, MtlDocument? mtl, string sourceName, RfgImportOptions options, CancellationToken ct, IReadOnlyList<string> missingLibraries)
 {
     private readonly LvlReportBuilder _report = new();
     private readonly HashSet<string> _guessedMaterials = new(StringComparer.Ordinal);
@@ -38,6 +40,8 @@ internal sealed class RfgFromObj(ObjDocument obj, MtlDocument? mtl, string sourc
 
     public LvlConversion Run()
     {
+        // in the words of the mesh import, which reads the same file
+        foreach (var missing in missingLibraries.Select(ObjMeshImport.MissingLibrary)) _report.Warning(missing.Code, missing.Message, LvlIssueKind.Approximated);
         string? headerName = null;
         foreach (var c in obj.Comments.Where(c => c.ObjectIndex < 0))
             if (LvlObjMetadata.Parse(c.Text) is { } m && m.Keyword is LvlObjMetadata.Level or LvlObjMetadata.GroupFile && m.Values.TryGetValue("name", out var n))

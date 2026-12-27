@@ -31,6 +31,7 @@ public sealed class VppDocument : SnapshotDocument<VppPackage>, IDocumentContent
     private VppArchiveStamp? _diskStamp;
     private bool _ownWrite;
     private IReadOnlyList<VppItem> _selected = [];
+    private VppPackage? _shown; // the snapshot _selected was taken from
     private IReadOnlyList<VppProblem> _problems = [];
     private IReadOnlyList<StatusItem> _statusItems = [];
     private VppOperation? _operation;
@@ -77,8 +78,8 @@ public sealed class VppDocument : SnapshotDocument<VppPackage>, IDocumentContent
     public IReadOnlyList<VppItem> SelectedItems => _selected;
     /// <summary>Raised on the UI thread when <see cref="SelectedItems"/> changes.</summary>
     public event EventHandler? SelectionChanged;
-    /// <summary>Set by the list view: selects rows by entry name (and scrolls the first into view).</summary>
-    internal Action<IReadOnlyCollection<string>>? SelectNamesHandler { get; set; }
+    /// <summary>Set by the list view: selects the rows of the entries asked for (and scrolls the first into view).</summary>
+    internal Action<Func<VppItem, bool>>? SelectHandler { get; set; }
     /// <summary>Set by the list view: starts the inline rename of an entry (F2).</summary>
     internal Action<VppItem>? BeginRenameHandler { get; set; }
 
@@ -176,10 +177,17 @@ public sealed class VppDocument : SnapshotDocument<VppPackage>, IDocumentContent
     /// <summary>Selects the entries named <paramref name="names"/> in the list (or directly when no view exists yet).</summary>
     public void SelectNames(IEnumerable<string> names)
     {
-        var set = names.ToList();
-        if (SelectNamesHandler is { } handler) { handler(set); return; }
-        var lookup = set.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        SetSelection([.. Current.Items.Where(i => lookup.Contains(i.Name))]);
+        var lookup = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Select(i => lookup.Contains(i.Name));
+    }
+
+    /// <summary>Selects this very entry, whichever others have its name.</summary>
+    public void SelectItem(VppItem item) => Select(i => ReferenceEquals(i, item));
+
+    private void Select(Func<VppItem, bool> wanted)
+    {
+        if (SelectHandler is { } handler) handler(wanted);
+        else SetSelection([.. Current.Items.Where(wanted)]);
     }
 
     /// <summary>One undoable edit, refused while a save or extraction runs.</summary>
@@ -203,12 +211,14 @@ public sealed class VppDocument : SnapshotDocument<VppPackage>, IDocumentContent
         _work?.Follow(p); // work copies follow their entries through rename, undo and redo
         var problems = VppValidator.Validate(p).ToList();
         if (FilePath is { } path && !p.IsReadOnly) problems.AddRange(VppValidator.ValidateTargetPath(path));
+        // keep the selection on the same entries (snapshots replace the item records); the list takes it over as it loads
+        bool hadSelection = _selected.Count > 0;
+        if (hadSelection) _selected = SelectionIn(p);
+        _shown = p;
         List.Load(p, problems); // rows show their own warnings and errors
-        // keep the selection on the same names (snapshots replace the item records)
-        if (_selected.Count > 0)
+        if (hadSelection)
         {
-            var names = _selected.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var again = p.Items.Where(i => names.Contains(i.Name)).ToList();
+            var again = _selected;
             _selected = [];
             SetSelection(again);
         }
@@ -227,6 +237,13 @@ public sealed class VppDocument : SnapshotDocument<VppPackage>, IDocumentContent
         Raise(nameof(IsPs2Packfile));
         Raise(nameof(PegEntryCount));
         RebuildStatus();
+    }
+
+    /// <summary>The selected entries as they are in <paramref name="package"/>, those that are still there.</summary>
+    private List<VppItem> SelectionIn(VppPackage package)
+    {
+        var same = new HashSet<VppItem>(_selected.Select(i => package.SameEntry(_shown ?? package, i)).OfType<VppItem>(), ReferenceEqualityComparer.Instance);
+        return [.. package.Items.Where(same.Contains)];
     }
 
     private void RebuildStatus()

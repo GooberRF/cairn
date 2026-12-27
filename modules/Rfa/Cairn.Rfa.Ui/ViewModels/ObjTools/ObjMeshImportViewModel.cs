@@ -316,7 +316,7 @@ public sealed class ObjMeshImportViewModel : ObservableObject
     public bool HasBuildError => _buildError is not null;
 
     /// <summary>"crate.v3m".</summary>
-    public string OutputName => GltfText.SafeFileName(Path.GetFileNameWithoutExtension(FileName), "imported") + (_isCharacter ? ".v3c" : ".v3m");
+    public string OutputName => RfaConversions.ImportStem(FileName) + (_isCharacter ? ".v3c" : ".v3m");
 
     // ── Import ──────────────────────────────────────────────────────────────
 
@@ -446,7 +446,7 @@ public sealed class ObjMeshImportViewModel : ObservableObject
         BuildError = null;
         Issues = [.. result.Issues
             .OrderBy(i => i.Severity == MeshImportSeverity.Error ? 0 : i.Severity == MeshImportSeverity.Warning ? 1 : 2)
-            .Select(i => new MeshImportIssueRow(i.Severity, i.Code, i.Message, FixFor(i.Code)))];
+            .Select(i => new MeshImportIssueRow(i.Severity, i.Code, i.Message, MeshImportFixes.ForObj(i.Code)))];
         SummaryLines = Summarise(result);
         Preview.SetClip(null);
         Preview.SetMesh(result.Mesh, OutputName, Textures);
@@ -497,24 +497,4 @@ public sealed class ObjMeshImportViewModel : ObservableObject
         if (result.HasMetadata) lines.Add("Restored from Cairn's metadata lines (render flags, double-sided faces, material properties, LOD distances, prop points).");
         return lines;
     }
-
-    /// <summary>How to fix each pre-flight finding, in plain words (the glTF import's for the codes they share).</summary>
-    public static string FixFor(string code) => code switch
-    {
-        "MI002" => "Fix: rename it in your 3D tool to fit (objects 23 characters, textures 31), using plain Latin letters. Long object names are shortened for you.",
-        "MI009" => "Fix: export normals from your 3D tool (Blender: Geometry › Normals) if the shading looks wrong.",
-        "MI010" => "Fix: unwrap the mesh (add a UV map) in your 3D tool and export UV coordinates; textures need them.",
-        "MI012" => string.Empty,
-        "MI013" => "Fix: export the mesh objects as faces (not only lines or points), or check that the right file was chosen.",
-        "MI017" => "Fix: open the character mesh (.v3c) whose skeleton to use and tick “use its skeleton”, or build a static mesh (.v3m).",
-        "MI020" => "Nothing to fix for a mesh: lines, points and curves are not geometry the game draws.",
-        "MI021" => "Fix: keep the .mtl next to the .obj (same name as its mtllib line), or rename the materials after their textures.",
-        "MI022" => "Check the texture names in the summary; set a diffuse image (map_Kd) on each material in your 3D tool to control them.",
-        "MI023" => "Nothing to fix; triangulate in your 3D tool first if you want to control how polygons are split.",
-        "MI024" => "Usually harmless; merge vertices by distance in your 3D tool to remove degenerate faces.",
-        "MI025" => "Fix: for real skinning, weight-paint the mesh to the skeleton in your 3D tool and import it as glTF.",
-        "MI026" => string.Empty,
-        "MI027" => string.Empty,
-        _ => GltfMeshImportViewModel.FixFor(code),
-    };
 }

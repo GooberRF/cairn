@@ -81,7 +81,7 @@ public sealed class RfeDocument : DocumentBase, IDocument, IDocumentContent
         var path = FilePath;
         var siblings = AssetSiblings.For(Shell, path);
         string? archive = path is not null ? Shell.Modules.OfType<IWorkCopyProvider>().FirstOrDefault(p => p.IsWorkCopy(path))?.ArchiveEntryOf(path)?.ArchivePath : null;
-        var around = siblings is not null ? RfeSurroundings.For(Shell, siblings, archive)
+        var around = siblings is not null ? RfeEntrySurroundings.For(Shell, siblings, archive)
             : path is not null ? RfeSurroundings.ForFolder(path) : RfeSurroundings.None;
         var textures = new RfeTextureSource(Effect, DisplayName, around);
         TexturesFound = FindTexturesAsync(textures);

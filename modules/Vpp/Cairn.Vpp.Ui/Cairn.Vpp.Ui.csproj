@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <Using Include="System.IO" />
+    <!-- The DDS converter's logic is in the Core project; its window is in Cairn.Vpp.Ui.Conversion. -->
+    <Using Include="Cairn.Vpp.Conversion" />
   </ItemGroup>
 
   <ItemGroup>

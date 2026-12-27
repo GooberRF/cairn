@@ -25,9 +25,7 @@ public sealed class SndSettings(Func<ModuleSettings?> store)
     }
 
     /// <summary>A quality clamped to -0.1..1.0 and rounded to the slider's 0.1 steps (NaN gives the default).</summary>
-    public static float Snap(double quality) =>
-        double.IsNaN(quality) ? OggVorbisWriter.DefaultQuality
-            : (float)Math.Round(Math.Clamp(quality, OggVorbisWriter.MinQuality, OggVorbisWriter.MaxQuality), 1);
+    public static float Snap(double quality) => SoundConvertOptions.SnapQuality(quality);
 
     /// <summary>Where converted files go when the source allows it.</summary>
     public SoundTarget Target

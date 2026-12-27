@@ -1,11 +1,11 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Publishes Cairn to dist/.
+    Publishes Cairn (Cairn.exe) and its command-line program (cairn-cli.exe) to dist/.
 
 .DESCRIPTION
-    By default this produces a self-contained, single-file win-x64 build that runs on a machine with
-    no .NET installed. The single file is compressed (EnableCompressionInSingleFile) and ships only
+    By default this produces self-contained, single-file win-x64 builds that run on a machine with
+    no .NET installed. Each single file is compressed (EnableCompressionInSingleFile) and ships only
     English resources (SatelliteResourceLanguages), which together roughly halve its size. IL
     trimming is deliberately not used: WPF resolves types by name from XAML, so a trimmer removes
     things the app still needs and the failure only shows up at runtime.
@@ -36,8 +36,8 @@ if (-not $Output) {
     $Output = if ($FrameworkDependent) { 'dist/framework-dependent' } else { 'dist' }
 }
 
+$projects = 'src/Cairn.Shell/Cairn.Shell.csproj', 'src/Cairn.Cli/Cairn.Cli.csproj'
 $common = @(
-    'publish', 'src/Cairn.Shell',
     '-c', 'Release',
     '-r', 'win-x64',
     '-p:PublishSingleFile=true',
@@ -59,14 +59,17 @@ if ($FrameworkDependent) {
     Write-Host "Publishing self-contained single file to $Output"
 }
 
-& dotnet @args
-if ($LASTEXITCODE -ne 0) { throw "publish failed with exit code $LASTEXITCODE" }
-
-$exe = Join-Path $Output 'Cairn.exe'
-if (Test-Path -LiteralPath $exe) {
-    $size = (Get-Item -LiteralPath $exe).Length
-    $total = (Get-ChildItem -LiteralPath $Output -Recurse -File | Measure-Object -Property Length -Sum).Sum
-    Write-Host ("Cairn.exe         {0:N1} MB" -f ($size / 1MB))
-    Write-Host ("output folder     {0:N1} MB" -f ($total / 1MB))
+foreach ($project in $projects) {
+    & dotnet publish $project @args
+    if ($LASTEXITCODE -ne 0) { throw "publishing $project failed with exit code $LASTEXITCODE" }
 }
+
+foreach ($name in 'Cairn.exe', 'cairn-cli.exe') {
+    $exe = Join-Path $Output $name
+    if (Test-Path -LiteralPath $exe) {
+        Write-Host ("{0,-17} {1:N1} MB" -f $name, ((Get-Item -LiteralPath $exe).Length / 1MB))
+    }
+}
+$total = (Get-ChildItem -LiteralPath $Output -Recurse -File | Measure-Object -Property Length -Sum).Sum
+Write-Host ("output folder     {0:N1} MB" -f ($total / 1MB))
 Write-Host "Published to $(Join-Path $PSScriptRoot $Output)"

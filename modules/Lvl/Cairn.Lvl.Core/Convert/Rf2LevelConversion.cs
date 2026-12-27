@@ -526,25 +526,13 @@ public sealed partial class LvlConversion
     internal LvlConversion WithPreparation(ImmutableArray<LvlConvertIssue> issues, ImmutableArray<LvlSideFile> sides)
     {
         var report = Report with { Issues = [.. issues, .. Report.Issues] };
-        if (Output is null || _write is null) return new LvlConversion(Target, report, Output, _write, _plan);
-        if (sides.IsEmpty) return new LvlConversion(Target, report, Output, _write, _plan);
-        var write = _write;
-        var plan = _plan;
-        IReadOnlyList<string> Sides(string path)
-        {
-            string folder = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
-            return [.. sides.Select(s => Path.Combine(folder, s.FileName))];
-        }
-        return new LvlConversion(Target, report, Output,
+        if (!HasOutput || sides.IsEmpty) return new LvlConversion(Target, report, Output, _files, _plan);
+        var files = _files!;
+        return new LvlConversion(Target, report, Output, (name, folder) => [.. files(name, folder), .. sides.Select(s => new LvlOutputFile(s.FileName, s.Bytes))],
             path =>
             {
-                var files = write(path).ToList();
                 string folder = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
-                Directory.CreateDirectory(folder);
-                foreach (var s in sides) Cairn.Workspace.AtomicFile.WriteAllBytes(Path.Combine(folder, s.FileName), s.Bytes);
-                files.AddRange(Sides(path));
-                return files;
-            },
-            path => [.. (plan?.Invoke(path) ?? []), .. Sides(path)]);
+                return [.. PlannedFiles(path), .. sides.Select(s => Path.Combine(folder, s.FileName))];
+            });
     }
 }

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Cairn.Formats.Gltf;
 
@@ -17,6 +18,15 @@ public static class GltfAccessorReader
     /// an accessor has no bytes to bound its count, so a damaged count could otherwise demand gigabytes.
     /// </summary>
     internal const int MaxZeroFilledComponents = 1 << 26;
+
+    /// <summary>
+    /// The largest component count all accessors without a buffer view may expand to together: a few bytes more in the
+    /// file name another one, so the cap for each does not bound the document.
+    /// </summary>
+    internal const int MaxZeroFilledComponentsInAll = 1 << 23;
+
+    /// <summary>The accessors of each document that <see cref="MaxZeroFilledComponentsInAll"/> counts, and their components.</summary>
+    private static readonly ConditionalWeakTable<GltfDocument, ZeroFilled> ZeroFilledOf = new();
 
     /// <summary>
     /// Every component of every element (count * components), as floats. Normalised integers map to
@@ -212,9 +222,43 @@ public static class GltfAccessorReader
         {
             throw Damaged(fileName, $"accessor {index} has no buffer view but claims {acc.Count} elements, which is implausibly many.");
         }
+        else if (ZeroFilledOf.GetValue(doc, d => new ZeroFilled(d)).With(doc, index) > MaxZeroFilledComponentsInAll)
+        {
+            throw Damaged(fileName, "its accessors without a buffer view claim implausibly many elements together.");
+        }
 
         SparsePlan? sparse = acc.Sparse is null ? null : PrepareSparse(doc, index, acc, layout, fileName);
         return new Plan(acc, layout, acc.Count, data, start, stride, sparse);
+    }
+
+    /// <summary>
+    /// Counts a document's accessors without a buffer view, each once: all of them from the start, so that a file over the
+    /// cap is refused before the first is read, but morph targets only when they are read. Exporters write those of
+    /// shapes that hardly move so, and most imports pass them over.
+    /// </summary>
+    private sealed class ZeroFilled
+    {
+        private readonly HashSet<int> _counted = [];
+        private long _components;
+
+        public ZeroFilled(GltfDocument doc)
+        {
+            var morphs = doc.Meshes.SelectMany(m => m.Primitives).SelectMany(p => p.Targets).SelectMany(t => t.Values).ToHashSet();
+            for (int i = 0; i < doc.Accessors.Count; i++)
+                if (doc.Accessors[i].BufferView is null && !morphs.Contains(i)) With(doc, i);
+        }
+
+        /// <summary>The components counted, with those of this accessor.</summary>
+        public long With(GltfDocument doc, int index)
+        {
+            lock (_counted)
+            {
+                // one with an unknown type or a negative count is refused when it is read
+                if (_counted.Add(index) && GltfAccessorType.TryComponentCount(doc.Accessors[index].Type, out int components))
+                    _components += Math.Max(0L, doc.Accessors[index].Count) * components;
+                return _components;
+            }
+        }
     }
 
     private static SparsePlan PrepareSparse(GltfDocument doc, int index, GltfAccessor acc, AccessorLayout layout, string fileName)

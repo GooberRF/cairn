@@ -12,6 +12,10 @@ Cairn replaces ATX Workbench and RFA Workbench, and imports their settings on fi
 See the [usage guide](docs/USAGE.md) for how to do things in every module, and the [reference](docs/REFERENCE.md)
 for menus, settings, problem codes and format limits.
 
+`cairn-cli.exe`, beside `Cairn.exe`, inspects, checks, repairs, converts and packs the same files from the command line,
+for scripts and AI agents: see [Command line](docs/USAGE.md#command-line-cairn-cli) and the
+[guide for AI agents](docs/ai/AGENT-GUIDE.md).
+
 ## Formats
 
 | Format | View | Edit | Save | Create | Notes |
@@ -102,7 +106,7 @@ dotnet test
 
 | Path | Contents |
 |---|---|
-| `src/` | Shared libraries and the `Cairn.Shell` application |
+| `src/` | Shared libraries, the `Cairn.Shell` application and the `Cairn.Cli` command-line program |
 | `modules/` | One folder per module: core library, UI and tests |
 | `native/vorbis/` | Prebuilt Ogg Vorbis encoder DLL; `build.ps1` rebuilds it from Xiph.Org's source |
 | `native/openmpt/` | Prebuilt XM music player DLL (libopenmpt); `build.ps1` rebuilds it from the OpenMPT project's source |

@@ -272,9 +272,13 @@ public static class VppValidator
             }
         }
 
-        if (item.Source is ArchiveSource archive && package.Stamp is { } stamp
-            && string.Equals(archive.ArchivePath, package.Path, StringComparison.OrdinalIgnoreCase)
-            && archive.Offset + archive.Length > stamp.Length)
+        long? end = item.Source switch
+        {
+            ArchiveSource archive when string.Equals(archive.ArchivePath, package.Path, StringComparison.OrdinalIgnoreCase) => archive.Offset + archive.Length,
+            NestedSource nested => nested.Offset + nested.Length,
+            _ => null,
+        };
+        if (end is { } at && package.Stamp is { } stamp && at > stamp.Length)
         {
             problems.Add(new("VPP011", VppSeverity.Error, $"'{name}' lies beyond the end of the packfile on disk (it is truncated); remove or replace it.", name));
         }

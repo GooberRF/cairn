@@ -115,6 +115,30 @@ public sealed class LintTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void EveryRuleIsListedOnceWithHelp()
+    {
+        var rules = typeof(TblRules).GetFields().Select(f => f.GetValue(null)).OfType<TblRule>().ToList();
+        Assert.Equal(rules.Select(r => r.Code).Order(StringComparer.Ordinal), TblRules.All.Select(r => r.Code).Order(StringComparer.Ordinal));
+        Assert.Equal(rules.Count, rules.Select(r => r.Code).Distinct().Count());
+        Assert.All(rules, r => Assert.False(string.IsNullOrWhiteSpace(r.Help), r.Code));
+    }
+
+    [Fact]
+    public void WithNowhereToLookNamesAreNotReported()
+    {
+        var resolver = new AssetResolver(new AssetResolverOptions());
+        var index = new TblIndex(TblSchemaSet.Default);
+        var context = TblLintContext.ForTable(resolver, index, hasSources: false, TblFileEncoding.Ansi, LineEndingKind.Lf);
+        Assert.Null(context.FileExists);
+        Assert.Null(context.Index);
+        Assert.Equal("\n", context.NewLine);
+        Assert.Null(new TblStockReferences(TblSchemaSet.Default).Missing("weapons.tbl", "x", null, context));
+        context = TblLintContext.ForTable(resolver, index, hasSources: true, TblFileEncoding.Ansi, LineEndingKind.CrLf);
+        Assert.NotNull(context.FileExists);
+        Assert.Null(context.Index);
+    }
+
+    [Fact]
     public void AlpineOnlyFieldsAndTablesAreNotReported()
     {
         // Alpine Faction is the baseline: a field or table it added is not a problem; the version shows in hover and completion.

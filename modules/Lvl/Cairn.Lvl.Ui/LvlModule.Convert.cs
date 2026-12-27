@@ -16,19 +16,8 @@ public sealed partial class LvlModule
 {
     // ── targets (IAssetConverter) ─────────────────────────────────────────────────────────────────────────────
 
-    private static readonly Lazy<bool> RfgWriter = new(() =>
-    {
-        // The group-file writer fills a hook in the converters; without it the target reports itself unavailable.
-        try
-        {
-            var probe = LvlConverter.Convert(LvlConvertInput.FromGroupFile(new RfGroupFile { Name = "probe.rfg" }), new LvlConvertOptions { Target = LvlConvertTarget.Rfg });
-            return !probe.Report.WithCode(LvlConvertCodes.TargetUnavailable).Any();
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
-    });
-
-    /// <summary>True when this version writes group files (.rfg), so a level can be converted to one.</summary>
-    internal static bool RfgAvailable => RfgWriter.Value;
+    /// <inheritdoc cref="LvlConvertJobs.RfgAvailable"/>
+    internal static bool RfgAvailable => LvlConvertJobs.RfgAvailable;
 
     /// <summary>
     /// glTF (.gltf + .bin), glTF binary (.glb), OBJ and static mesh (.v3m) for levels and group files; a group file
@@ -36,38 +25,26 @@ public sealed partial class LvlModule
     /// </summary>
     public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName)
     {
-        if (IsMeshSource(sourceName)) return RfgAvailable ? [MeshRfgTarget(sourceName)] : [];
-        // an .xff is a level only when its content says so (models and characters are the meshes module's)
-        if (!LvlSource.Handles(sourceName) || LvlSource.IsXffName(sourceName)) return [];
-        return LevelTargets(sourceName);
+        // an .xff is a level only when its content says so (models and characters are the meshes module's); a Cube engine
+        // map has its own Import command
+        if (LvlSource.IsXffName(sourceName) || IsCubeMap(sourceName)) return [];
+        return AllTargets(sourceName);
     }
 
     /// <summary>The targets of <paramref name="sourceName"/> knowing its content: an <c>.xff</c> gets the level targets only when it is a level.</summary>
     public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName, ReadOnlySpan<byte> head) =>
-        LvlSource.IsXffName(sourceName) ? LvlSource.IsXffLevel(head, sourceName) ? LevelTargets(sourceName) : [] : TargetsFor(sourceName);
+        LvlSource.IsXffName(sourceName) ? LvlSource.IsXffLevel(head, sourceName) ? AllTargets(sourceName) : [] : TargetsFor(sourceName);
 
     /// <summary>An <c>.xff</c> needs its whole content to tell a level from a model.</summary>
     public int HeadLengthFor(string sourceName) => LvlSource.IsXffName(sourceName) ? ContentClaims.WholeFile : ContentClaims.DefaultHeadLength;
 
-    private static List<ConversionTarget> LevelTargets(string sourceName)
-    {
-        var targets = new List<ConversionTarget>
-        {
-            new(".gltf", "glTF (.gltf + .bin)", "glTF 2.0 with the textures as PNG beside it; brushes, flags, groups and objects are kept in its extras", false),
-            new(".glb", "glTF binary (.glb)", "glTF 2.0 in one file, textures inside; brushes, flags, groups and objects are kept in its extras", false),
-            new(".obj", "Wavefront OBJ (.obj + .mtl)", "Geometry and textures for other 3D tools (objects and most flags are dropped)", true),
-            new(".v3m", "Static mesh (.v3m)", "A Red Faction static mesh of the level's geometry (objects and flags are dropped)", true),
-        };
-        if ((LvlSource.IsLevelName(sourceName) || LvlSource.IsXffName(sourceName)) && RfgAvailable)
-            targets.Add(new(".rfg", "Group file (.rfg)", "The level's brushes and objects as an editor group file (the compiled geometry and the level's settings are dropped)", true));
-        return targets;
-    }
+    private static List<ConversionTarget> AllTargets(string sourceName) => [.. LvlConvertJobs.Targets(sourceName).Select(ConversionTarget.From)];
 
     public bool CanConvert(string sourceName, string targetExtension) =>
         IsMeshSource(sourceName)
             ? LvlConvertOptions.TargetOf(targetExtension) == LvlConvertTarget.Rfg && RfgAvailable
             : LvlSource.Handles(sourceName) && LvlConvertOptions.TargetOf(targetExtension) is { } target
-                && (target != LvlConvertTarget.Rfg || ((LvlSource.IsLevelName(sourceName) || LvlSource.IsXffName(sourceName)) && RfgAvailable));
+                && (target != LvlConvertTarget.Rfg || LvlConvertJobs.MakesGroupFile(sourceName));
 
     /// <summary>
     /// A level tab through its Convert window (starting at the chosen target); a packfile entry the same way, reading the
@@ -100,15 +77,11 @@ public sealed partial class LvlModule
         if (choice is null)
         {
             if (base.Shell.IsDiagnosticRun) return null;
-            choice = AskChoice([name], packfile, nextTo, target, NoNextToReason(folder), LvlSource.IsLevelName(name) && LooksRf2(bytes));
+            choice = AskChoice([name], packfile, nextTo, target, NoNextToReason(folder), LvlSource.IsLevelName(name) && LvlSource.LooksRf2(bytes));
             if (choice is null) return null;
         }
         var add = request.AddToArchive is { } addToArchive ? (Func<string, IReadOnlyList<(string Name, byte[] Bytes)>, bool, IReadOnlyList<string>?>)addToArchive : null;
-        var xff = LvlSource.IsXffName(name) ? XffReadOptions(FilesBeside(siblings, under)) : null;
-        var job = new LvlJob(name, _ => LvlSource.Read(bytes, name, xff), source => TexturesFor(source, siblings, under, install, filePath))
-        {
-            Rf2 = rf2 => LvlTexturePacks.Complete(rf2, name, filePath, siblings, install),
-        };
+        var job = new LvlConvertSource(name, () => bytes) { FilePath = filePath, Siblings = siblings.ForLevel(), Under = under, Rf2Install = install };
         var outcomes = await RunJobsAsync([job], choice, add, request.ArchiveEntryNames, packfile, nextTo, request.Interactive, null);
         return outcomes?.FirstOrDefault()?.Written.FirstOrDefault();
     }
@@ -178,12 +151,10 @@ public sealed partial class LvlModule
             add = (label, files, replace) => target.AddFiles(path, label, files, replace);
             names = target.EntryNamesOf(path) ?? [];
         }
-        var resolver = ResolverFor(doc, source);
         var siblings = source.Level?.IsRf2 == true ? AssetSiblings.For(base.Shell, doc.FilePath) : null;
-        string? filePath = siblings is null ? doc.FilePath : null, install = Rf2InstallOf(doc);
-        var job = new LvlJob(doc.DisplayName, _ => source, _ => resolver)
+        var job = new LvlConvertSource(doc.DisplayName, () => source.Bytes)
         {
-            Rf2 = rf2 => LvlTexturePacks.Complete(rf2, doc.DisplayName, filePath, siblings, install),
+            Level = source, Textures = ResolverFor(doc, source), FilePath = doc.FilePath, Siblings = siblings.ForLevel(), Rf2Install = Rf2InstallOf(doc),
         };
         var outcomes = await RunJobsAsync([job], choice, add, names, packfile, nextTo, interactive: !base.Shell.IsDiagnosticRun, null);
         var outcome = outcomes?.FirstOrDefault();
@@ -219,8 +190,6 @@ public sealed partial class LvlModule
         }
         return LvlTexturePacks.Rf2InstallOf(path);
     }
-
-    private static bool LooksRf2(byte[] bytes) => bytes.Length >= 8 && BitConverter.ToInt32(bytes, 4) == Reading.RflLevelReader.Rf2Version;
 
     /// <summary>
     /// Remembers the choice for next time, except Replace (asked for each conversion); a conversion of meshes keeps the
@@ -261,15 +230,13 @@ public sealed partial class LvlModule
         }
         choice ??= new LvlConvertChoice(Settings.Options, packfile is not null ? LvlOutputPlace.IntoPackfile : LvlOutputPlace.Folder, nextTo ?? DefaultFolder(), Replace: false);
         // textures come from the packfile's own entries first
+        var byName = request.EntriesByName();
         var siblings = new LvlEntrySiblings(request.ArchiveName, [.. request.AllEntries.Select(e => e.Name)],
-            name => request.AllEntries.FirstOrDefault(e => e.Name.Equals(Path.GetFileName(name), StringComparison.OrdinalIgnoreCase)) is { } entry ? SafeRead(entry) : null);
+            name => byName.TryGetValue(Path.GetFileName(name), out var entry) ? SafeRead(entry) : null);
         var under = base.Shell.Assets.ResolverFor(request.ArchiveFolder);
         string? install = request.ArchiveFolder is { } archiveFolder ? LvlTexturePacks.Rf2InstallOf(Path.Combine(archiveFolder, request.ArchiveName)) : null;
-        var xff = XffReadOptions(FilesBeside(siblings, under));
-        var jobs = entries.Select(e => new LvlJob(e.Name, _ => LvlSource.Read(e.Read(), e.Name, LvlSource.IsXffName(e.Name) ? xff : null), source => TexturesFor(source, siblings, under, install))
-        {
-            Rf2 = rf2 => LvlTexturePacks.Complete(rf2, e.Name, null, siblings, install),
-        }).ToList();
+        var beside = siblings.ForLevel();
+        var jobs = entries.Select(e => new LvlConvertSource(e.Name, e.Read) { Siblings = beside, Under = under, Rf2Install = install }).ToList();
         var add = request.AddFiles is { } addFiles ? (label, files, replace) => addFiles(label, files, replace) : (Func<string, IReadOnlyList<(string Name, byte[] Bytes)>, bool, IReadOnlyList<string>?>?)null;
         var outcomes = await RunJobsAsync(jobs, choice, add, [.. request.AllEntries.Select(e => e.Name)], packfile, nextTo, request.Interactive, request.RunAsync);
         return outcomes is null ? null : Summary(outcomes, choice);
@@ -286,41 +253,23 @@ public sealed partial class LvlModule
 
     // ── the conversion itself ─────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>One source to convert: its name, how to read it (worker thread) and where its textures are found.</summary>
-    private sealed record LvlJob(string Name, Func<CancellationToken, LvlSource> Load, Func<LvlSource, AssetResolver?> Resolver)
-    {
-        /// <summary>Completes a Red Faction II level's options with what lies beside it (its texture packs, its install's clutter table). Worker thread.</summary>
-        public Func<LvlRf2Options, LvlRf2Options>? Rf2 { get; init; }
-
-        /// <summary>A source that is not a level or group file (a mesh, glTF or OBJ file, a Cube engine map): converted by this instead of <see cref="Load"/>. Worker thread.</summary>
-        public Func<LvlConvertChoice, CancellationToken, LvlConversion>? Direct { get; init; }
-    }
-
     /// <summary>
-    /// A packfile entry's (or loose file's) textures: the packfile's other entries first (a Red Faction II level's .peg
-    /// packs among them, then its install's shared packs), then <paramref name="under"/>.
-    /// </summary>
-    private static AssetResolver? TexturesFor(LvlSource source, IAssetSiblings? siblings, AssetResolver under, string? rf2Install = null, string? filePath = null) =>
-        source.Level?.IsRf2 == true ? LvlTexturePacks.ResolverFor(source, filePath, siblings, under, rf2Install) : siblings.Layer(under);
-
-    /// <summary>
-    /// Converts every job with <paramref name="choice"/> and writes the outputs: into the folder (a taken main name gets a
+    /// Converts every job with <paramref name="choice"/> (<see cref="LvlConvertJobs.Convert"/>) and writes the outputs: into the folder (a taken main name gets a
     /// free one unless Replace is ticked and confirmed), or through <paramref name="add"/> into the packfile as one undo
     /// step. Shows the report when interactive. Null when cancelled.
     /// </summary>
-    private async Task<IReadOnlyList<LvlConvertOutcome>?> RunJobsAsync(IReadOnlyList<LvlJob> jobs, LvlConvertChoice choice,
+    private async Task<IReadOnlyList<LvlConvertOutcome>?> RunJobsAsync(IReadOnlyList<LvlConvertSource> jobs,LvlConvertChoice choice,
         Func<string, IReadOnlyList<(string Name, byte[] Bytes)>, bool, IReadOnlyList<string>?>? add, IReadOnlyList<string> entryNames,
         string? packfile, string? nextTo, bool interactive, Func<string, Func<IProgress<(double Fraction, string Item)>, CancellationToken, Task>, Task<bool>>? run)
     {
         bool intoPackfile = choice.Place == LvlOutputPlace.IntoPackfile && add is not null;
         string folder = choice.Place == LvlOutputPlace.NextToSource ? nextTo ?? choice.Folder ?? DefaultFolder() : choice.Folder ?? DefaultFolder();
         bool ask = interactive && !base.Shell.IsDiagnosticRun;
-        string ext = LvlConvertOptions.ExtensionOf(choice.Options.Target);
-        var mains = jobs.Select(j => Path.GetFileNameWithoutExtension(j.Name) + ext).ToList();
+        var mains = jobs.Select(j => LvlConvertJobs.MainName(j.Name, choice.Options.Target)).ToList();
 
         // Taken main names: replaced only when Replace is ticked and confirmed; else each output gets a free name.
         var existing = intoPackfile ? new HashSet<string>(entryNames, StringComparer.OrdinalIgnoreCase) : null;
-        bool Taken(string main) => existing?.Contains(main) ?? SafeExists(Path.Combine(folder, main));
+        bool Taken(string main) => existing?.Contains(main) ?? LvlConvertJobs.Exists(Path.Combine(folder, main));
         var taken = mains.Where(Taken).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         bool replace = false;
         if (taken.Count > 0 && choice.Replace)
@@ -350,21 +299,11 @@ public sealed partial class LvlModule
                 var job = jobs[i];
                 progress.Report(((double)i / jobs.Count, job.Name));
                 string main = mains[i];
-                if (!intoPackfile && Taken(main) && !replace) main = FreeName(folder, main, usedNames);
-                else if (intoPackfile && !replace && Taken(main)) main = FreeEntryName(existing!, main, usedNames);
+                if (!intoPackfile && Taken(main) && !replace) main = LvlConvertJobs.FreeName(folder, main, usedNames);
+                else if (intoPackfile && !replace && Taken(main)) main = LvlConvertJobs.FreeEntryName(existing!, main, usedNames);
                 usedNames.Add(main);
                 LvlConversion conversion;
-                try
-                {
-                    if (job.Direct is { } direct) conversion = direct(choice, ct);
-                    else
-                    {
-                        var source = job.Load(ct);
-                        var o = options with { TextureResolver = job.Resolver(source) };
-                        if (source.Level?.IsRf2 == true && job.Rf2 is { } complete) o = o with { Rf2 = complete(o.Rf2) };
-                        conversion = LvlConverter.Convert(source.Input, o, main, ct);
-                    }
-                }
+                try { conversion = LvlConvertJobs.Convert(job, options, choice.Import, main, ct); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -484,29 +423,6 @@ public sealed partial class LvlModule
             ? ok == 1 ? string.Format(CultureInfo.CurrentCulture, "Converted {0} to {1}: {2:N0} file{3} {4}.", outcomes[0].SourceName, target, files, files == 1 ? "" : "s", where)
                 : $"{outcomes[0].SourceName} was not converted."
             : string.Format(CultureInfo.CurrentCulture, "Converted {0:N0} of {1:N0} levels and group files to {2}: {3:N0} files {4}.", ok, outcomes.Count, target, files, where);
-    }
-
-    private static string FreeName(string folder, string name, HashSet<string> used)
-    {
-        string stem = Path.GetFileNameWithoutExtension(name), ext = Path.GetExtension(name);
-        string candidate = name;
-        for (int n = 2; SafeExists(Path.Combine(folder, candidate)) || used.Contains(candidate); n++) candidate = $"{stem} ({n.ToString(CultureInfo.InvariantCulture)}){ext}";
-        return candidate;
-    }
-
-    private static string FreeEntryName(HashSet<string> existing, string name, HashSet<string> used)
-    {
-        // packfile names have no spaces in stock data; keep them short and plain
-        string stem = Path.GetFileNameWithoutExtension(name), ext = Path.GetExtension(name);
-        string candidate = name;
-        for (int n = 2; existing.Contains(candidate) || used.Contains(candidate); n++) candidate = $"{stem}_{n.ToString(CultureInfo.InvariantCulture)}{ext}";
-        return candidate;
-    }
-
-    private static bool SafeExists(string path)
-    {
-        try { return File.Exists(path); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 
     private static void TryDelete(string folder)

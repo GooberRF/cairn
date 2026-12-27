@@ -460,6 +460,20 @@ public sealed class PackageTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void OfARepeatedNameTheLastEntryIsFoundAndReplaced()
+    {
+        // the game uses the last (VPP005)
+        VppItem Item(string name, int seed) => new(name, new MemorySource(TestData.Bytes(10, seed)), VppItemState.Added);
+        var package = new VppPackage(null, [Item("a.tga", 1), Item("b.tga", 2), Item("A.TGA", 3)]);
+        Assert.Equal(2, package.IndexOf("a.tga"));
+        Assert.Equal("A.TGA", package.Find("a.tga")!.Name);
+        var added = VppEdit.AddSources(package, [("a.tga", new MemorySource(TestData.Bytes(10, 4)))], VppClashPolicy.Replace).Package;
+        Assert.Equal(TestData.Bytes(10, 1), added.Items[0].Source.ReadAll());
+        Assert.Equal(TestData.Bytes(10, 4), added.Items[2].Source.ReadAll());
+        Assert.Equal(TestData.Bytes(10, 4), added.Find("a.tga")!.Source.ReadAll());
+    }
+
+    [Fact]
     public void Validator_DuplicateCopiesAreReadOncePerSource()
     {
         // review: every validation (after every edit, on the UI thread) read both copies of every duplicate again

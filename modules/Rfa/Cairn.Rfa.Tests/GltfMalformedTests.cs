@@ -78,6 +78,23 @@ public class GltfMalformedTests
         Assert.Equal(new float[6], GltfAccessorReader.ReadFloats(doc, 0, "bad.gltf"));
     }
 
+    [Fact]
+    public void AccessorsWithoutViewAreCappedTogether()
+    {
+        const int Half = GltfAccessorReader.MaxZeroFilledComponentsInAll / 2;
+        string Accessors(params int[] counts) => "\"accessors\":[" + string.Join(',', counts.Select(c => $$"""{"componentType":5126,"count":{{c}},"type":"SCALAR"}""")) + "]";
+        // read again it is not counted again
+        var fits = Parse(Accessors(Half, Half));
+        for (int i = 0; i < 3; i++) Assert.Equal(Half, GltfAccessorReader.ReadFloats(fits, 0, "bad.gltf").Length);
+        Assert.Contains("together", Rejected(() => GltfAccessorReader.ReadFloats(Parse(Accessors(3, Half, Half)), 0, "bad.gltf")).Message, StringComparison.Ordinal);
+
+        // morph targets count when they are read
+        var morphs = Parse(Accessors(3, Half, Half, Half) + ""","meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1},{"POSITION":2},{"POSITION":3}]}]}]""");
+        GltfAccessorReader.ReadFloats(morphs, 0, "bad.gltf");
+        GltfAccessorReader.ReadFloats(morphs, 1, "bad.gltf");
+        Rejected(() => GltfAccessorReader.ReadFloats(morphs, 2, "bad.gltf"));
+    }
+
     private static string SparseModel(string indicesBase64, int indexCount, int count = 4) =>
         "\"buffers\":[{\"byteLength\":4,\"uri\":\"data:application/octet-stream;base64," + indicesBase64 + "\"},"
         + "{\"byteLength\":24,\"uri\":\"data:application/octet-stream;base64," + Convert.ToBase64String(new byte[24]) + "\"}],"

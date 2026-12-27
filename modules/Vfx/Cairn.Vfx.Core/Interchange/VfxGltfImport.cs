@@ -15,7 +15,13 @@ public sealed record VfxGltfImportOptions
     public float PlainFps { get; init; } = 15f;
 }
 
-public sealed record VfxGltfImportResult(VfxFile File, ImmutableArray<string> Messages);
+/// <param name="File">The effect.</param>
+/// <param name="Messages">What was made new, changed or left out, in the order it was met.</param>
+public sealed record VfxGltfImportResult(VfxFile File, ImmutableArray<string> Messages)
+{
+    /// <summary>Those of <see cref="Messages"/> that say something of the file is missing from the effect or was taken for something else.</summary>
+    public ImmutableArray<string> Warnings { get; init; } = [];
+}
 
 /// <summary>glTF -> VFX (version 0x40006), REDUX-compatible.</summary>
 public static class VfxGltfImport
@@ -100,6 +106,7 @@ public static class VfxGltfImport
     private sealed class Context(GltfDocument doc, VfxGltfImportOptions options, CancellationToken cancel)
     {
         private readonly List<string> _messages = [];
+        private readonly List<string> _warnings = [];
         private readonly List<VfxMaterial> _table = [];
         private readonly Dictionary<int, int> _gltfMaterialToTable = [];
         private int[] _parent = [];
@@ -112,7 +119,7 @@ public static class VfxGltfImport
             CheckAcyclic();
             int root = doc.Nodes.FindIndex(n => RfType(n) == "vfx");
             var rootX = root >= 0 ? Extras(doc.Nodes[root])! : null;
-            if (doc.Nodes.Count(n => RfType(n) == "vfx") > 1) _messages.Add("Warning: more than one VFX root node; extra roots are treated as groups.");
+            if (doc.Nodes.Count(n => RfType(n) == "vfx") > 1) Warn("Warning: more than one VFX root node; extra roots are treated as groups.");
             var file = rootX?["cairn_file"] as JsonObject;
             _recordsUsable = file?["version"]?.GetValue<int>() == Version;
             if (file is not null && !_recordsUsable) _messages.Add($"The glTF was exported from version 0x{file["version"]?.GetValue<int>():X}; rebuilding as 0x{Version:X} from the glTF view.");
@@ -156,7 +163,13 @@ public static class VfxGltfImport
             int? selsets = file?["selset_object_count"] is { } so && _recordsUsable ? Int(so) : rootX?["rf_selset_object_count"] is { } rso ? Int(rso) : 0;
             var vfx = new VfxFile(Version, headerFlags, endFrame, null, selsets, [.. sections])
             { CameraFrameCount = _recordsUsable && file?["camera_frame_count"] is { } cf ? Int(cf) : 0 };
-            return new VfxGltfImportResult(vfx, [.. _messages]);
+            return new VfxGltfImportResult(vfx, [.. _messages]) { Warnings = [.. _warnings] };
+        }
+
+        private void Warn(string message)
+        {
+            _messages.Add(message);
+            _warnings.Add(message);
         }
 
         private static int Int(JsonNode n) => (int)n.GetValue<double>();
@@ -244,7 +257,7 @@ public static class VfxGltfImport
                     case "vfx_camera" or "vfx_chain":
                         // Cairn keeps camera/chain sections opaque (exported as vfx_unknown with raw bytes); REDUX's decoded
                         // form cannot be re-encoded without the raw section, so it is dropped with a message.
-                        _messages.Add($"Section '{node.Name}' ({type}) is REDUX's decoded form, which Cairn cannot re-encode; skipped.");
+                        Warn($"Section '{node.Name}' ({type}) is REDUX's decoded form, which Cairn cannot re-encode; skipped.");
                         return null;
                 }
             if (node.Mesh is int && (type is null or "vfx_mesh" || !type.StartsWith("vfx", StringComparison.Ordinal)))
@@ -253,7 +266,7 @@ public static class VfxGltfImport
                 return RebuildMesh(nodeIndex, null, x);
             }
             if (type is not null && type != "vfx" && type != "vfx_mesh_primitive")
-                _messages.Add($"Node '{node.Name}' ({type}) has no usable Cairn record; skipped (REDUX-only extras are not imported for this type yet).");
+                Warn($"Node '{node.Name}' ({type}) has no usable Cairn record; skipped (REDUX-only extras are not imported for this type yet).");
             return null;
         }
 
@@ -589,7 +602,7 @@ public static class VfxGltfImport
                 double wanted = Math.Round((double)end * fps) + 1;
                 frames = (int)Math.Clamp(wanted, 1, MaxSampledFrames);
                 if (wanted > MaxSampledFrames)
-                    _messages.Add($"Warning: '{node.Name}': the animation ({end:0.###} s) would sample {wanted:0} frames; clipped to the first {MaxSampledFrames}.");
+                    Warn($"Warning: '{node.Name}': the animation ({end:0.###} s) would sample {wanted:0} frames; clipped to the first {MaxSampledFrames}.");
                 plainTrack = new VfxTransform[frames];
                 for (int i = 0; i < frames; i++)
                 {

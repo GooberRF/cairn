@@ -101,7 +101,7 @@ public static class VppEdit
         ArgumentNullException.ThrowIfNull(package);
         var items = package.Items.ToBuilder();
         var index = new Dictionary<string, int>(VppNames.Comparer);
-        for (int i = 0; i < items.Count; i++) index.TryAdd(items[i].Name, i);
+        for (int i = 0; i < items.Count; i++) index[items[i].Name] = i; // the last of a repeated name, as IndexOf finds it
         var added = ImmutableArray.CreateBuilder<string>();
         var replaced = ImmutableArray.CreateBuilder<string>();
         var renamed = ImmutableArray.CreateBuilder<(string, string)>();
@@ -163,8 +163,19 @@ public static class VppEdit
     public static VppPackage Replace(VppPackage package, string name, VppSource source)
     {
         ArgumentNullException.ThrowIfNull(package);
+        return ReplaceAt(package, package.IndexOf(name), source);
+    }
+
+    /// <summary>Replaces the data of this very entry, whichever others have its name. One that is gone changes nothing.</summary>
+    public static VppPackage Replace(VppPackage package, VppItem item, VppSource source)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        return ReplaceAt(package, package.IndexOf(item), source);
+    }
+
+    private static VppPackage ReplaceAt(VppPackage package, int at, VppSource source)
+    {
         ArgumentNullException.ThrowIfNull(source);
-        int at = package.IndexOf(name);
         if (at < 0 || package.Items[at].Source == source) return package;
         return package.WithItems(package.Items.SetItem(at, WithSource(package.Items[at], source)));
     }
@@ -185,6 +196,15 @@ public static class VppEdit
         return kept.Length == package.Items.Length ? package : package.WithItems(kept);
     }
 
+    /// <summary>Removes these very entries, and no others of their names; those that are gone are ignored.</summary>
+    public static VppPackage Remove(VppPackage package, IEnumerable<VppItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(items);
+        var remove = items.Select(package.IndexOf).Where(i => i >= 0).ToHashSet();
+        return remove.Count == 0 ? package : package.WithItems([.. package.Items.Where((_, i) => !remove.Contains(i))]);
+    }
+
     /// <summary>
     /// Renames an entry. The new name is normalised; a change of case only is allowed.
     /// </summary>
@@ -193,7 +213,20 @@ public static class VppEdit
     public static VppPackage Rename(VppPackage package, string oldName, string newName)
     {
         ArgumentNullException.ThrowIfNull(package);
-        int at = package.IndexOf(oldName);
+        return RenameAt(package, package.IndexOf(oldName), oldName, newName);
+    }
+
+    /// <summary>Renames this very entry, whichever others have its name.</summary>
+    /// <inheritdoc cref="Rename(VppPackage, string, string)" path="/exception"/>
+    public static VppPackage Rename(VppPackage package, VppItem item, string newName)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(item);
+        return RenameAt(package, package.IndexOf(item), item.Name, newName);
+    }
+
+    private static VppPackage RenameAt(VppPackage package, int at, string oldName, string newName)
+    {
         if (at < 0) throw new KeyNotFoundException($"The packfile has no entry named '{oldName}'.");
         string name = VppNames.Normalize(newName);
         if (VppNames.Validate(name) is { } problem) throw new ArgumentException(problem, nameof(newName));
@@ -235,11 +268,11 @@ public static class VppEdit
         }
     }
 
-    /// <summary>Renames several entries in one step (for one undo step). Each pair goes through <see cref="Rename"/>.</summary>
-    public static VppPackage RenameMany(VppPackage package, IEnumerable<(string OldName, string NewName)> renames)
+    /// <summary>Renames several entries in one step (for one undo step). Each pair goes through <see cref="Rename(VppPackage, VppItem, string)"/>.</summary>
+    public static VppPackage RenameMany(VppPackage package, IEnumerable<(VppItem Item, string NewName)> renames)
     {
         ArgumentNullException.ThrowIfNull(renames);
-        foreach (var (oldName, newName) in renames) package = Rename(package, oldName, newName);
+        foreach (var (item, newName) in renames) package = Rename(package, item, newName);
         return package;
     }
 

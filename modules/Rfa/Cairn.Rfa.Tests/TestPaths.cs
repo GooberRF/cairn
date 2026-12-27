@@ -17,19 +17,17 @@ internal static class TestPaths
         RepositoryRoot is null ? null : Path.Combine([RepositoryRoot, .. parts]);
 
     /// <summary>
-    /// The stock corpus (research/rfa_workbench/rf_decomp/meshes_anims), read in place, or null when it is absent —
-    /// in which case the corpus tests pass trivially. Nothing from it is ever copied into the tests.
+    /// The stock corpus, read in place, or null when not configured (<c>CAIRN_STOCK_CORPUS</c> or <c>stockCorpus</c> in
+    /// research/local-paths.json) — in which case the corpus tests pass trivially. Nothing from it is ever copied into
+    /// the tests.
     /// </summary>
     public static string? Corpus => LocalPaths.Corpus;
 
     /// <summary>The committed sample set (samples/rfa, written by tools/Cairn.Rfa.SampleGen), or null when absent.</summary>
     public static string? Samples { get; } = ExistingDirectory(Repo("samples", "rfa"));
 
-    /// <summary>The stock tables (research/rfa_workbench/rf_decomp/tables), or null when absent.</summary>
-    public static string? Tables { get; } = ExistingDirectory(Research("rfa_workbench", "rf_decomp", "tables"));
-
-    /// <summary>The Python reference implementation's folder, or null when absent.</summary>
-    public static string? ReferenceTools { get; } = ExistingDirectory(Research("rfa_workbench", "anim_retarget", "tools"));
+    /// <summary>The stock tables, or null when not configured (<c>CAIRN_STOCK_TABLES</c> or <c>stockTables</c> in research/local-paths.json).</summary>
+    public static string? Tables => LocalPaths.StockTables;
 
     /// <summary>
     /// REDUX's non-stock sample meshes and clips (community exporter output), read in place, or null
@@ -48,14 +46,6 @@ internal static class TestPaths
     /// (<c>CAIRN_GOLDEN_CLIPS</c> or <c>goldenClips</c> in research/local-paths.json; several folders allowed).
     /// </summary>
     public static IReadOnlyList<string> GoldenClips => LocalPaths.GoldenClips;
-
-    /// <summary>
-    /// A path under the repository's research folder. The environment variable <c>CAIRN_RESEARCH</c>
-    /// overrides the folder, so a copy of the solution built elsewhere can still read the corpus in
-    /// place (read-only).
-    /// </summary>
-    public static string? Research(params string[] parts) =>
-        LocalPaths.Research is { } root ? Path.Combine([root, .. parts]) : null;
 
     /// <summary>A corpus file's full path, or null when the corpus or the file is absent.</summary>
     public static string? CorpusFile(string name) => LocalPaths.CorpusFile(name);

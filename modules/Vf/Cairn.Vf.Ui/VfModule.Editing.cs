@@ -248,7 +248,7 @@ public sealed partial class VfModule
         var w = new VfFormWindow("Export Image Sheet",
             "The glyphs are written as a grid of cells in a PNG, each glyph at the top left of its cell, plus a JSON file of the same name with every metric. Edit either and import the sheet back.",
             "_Export…", "Choose where to write the sheet") { Owner = Shell.MainWindow };
-        var extra = w.AddNumber("Extra cell width", Settings.Get("sheetExtra", 4), 0, 64, "Clear columns added to every cell beyond the widest glyph: room to widen glyphs", " px");
+        var extra = w.AddNumber("Extra cell width", Settings.Get("sheetExtra", 4), 0, VfSheet.MaxExtraWidth, "Clear columns added to every cell beyond the widest glyph: room to widen glyphs", " px");
         var guide = w.AddCheck("Guide colour", "Magenta outside the glyphs and between cells", Settings.Get("sheetGuide", true), "Shows each glyph's width in the image editor; off leaves it clear");
         var mono = w.AddChoice("Monochrome pixels", ["Grey on black (any editor)", "White on transparent"], Settings.Get("sheetMono", 0), "How coverage is drawn (monochrome fonts only)");
         mono.IsEnabled = f.Format == VfPixelFormat.Mono || VfPixelConvert.IsWhitePalette(f);
@@ -276,7 +276,7 @@ public sealed partial class VfModule
 
     /// <inheritdoc/>
     public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName) => IsFontName(sourceName)
-        ? [new(".png", "Image sheet (.png + .json)", "Write the glyphs as a PNG grid plus a JSON file of every metric, to edit in an image editor and import back", false)]
+        ? [ConversionTarget.From(VfSheet.Target)]
         : [];
 
     /// <summary>
@@ -308,7 +308,7 @@ public sealed partial class VfModule
             }
             if (request.Interactive) return Task.FromResult(ExportSheetInteractive(document));
             string folder = request.OutputFolder ?? Folder(document, "sheetFolder")!;
-            string path = Path.Combine(folder, Path.GetFileNameWithoutExtension(request.FileName) + ".png");
+            string path = Path.Combine(folder, VfSheet.ImageNameFor(request.FileName));
             return Task.FromResult(ExportSheet(document, path, new VfSheetOptions()) ? path : null);
         }
         finally
@@ -318,7 +318,7 @@ public sealed partial class VfModule
     }
 
     /// <summary>The sidecar next to a sheet image ("x.png" → "x.json").</summary>
-    public static string SidecarOf(string imagePath) => Path.ChangeExtension(imagePath, ".json");
+    public static string SidecarOf(string imagePath) => VfSheet.SidecarOf(imagePath);
 
     /// <summary>
     /// Writes the sheet PNG and its sidecar. Files that exist already are replaced only when the user agrees (the
@@ -343,9 +343,9 @@ public sealed partial class VfModule
         }
         try
         {
-            var (image, json) = VfSheet.Export(document.Current, Path.GetFileName(pngPath), options);
-            Cairn.Workspace.AtomicFile.WriteAllBytes(pngPath, PngEncoder.Encode(image));
-            Cairn.Workspace.AtomicFile.WriteAllBytes(SidecarOf(pngPath), System.Text.Encoding.UTF8.GetBytes(json));
+            var (png, sidecar) = VfSheet.ExportFiles(document.Current, Path.GetFileName(pngPath), options);
+            Cairn.Workspace.AtomicFile.WriteAllBytes(pngPath, png);
+            Cairn.Workspace.AtomicFile.WriteAllBytes(SidecarOf(pngPath), sidecar);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or VfSheetException or ImageDecodeException)

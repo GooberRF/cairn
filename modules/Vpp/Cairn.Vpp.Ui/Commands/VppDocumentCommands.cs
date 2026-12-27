@@ -221,16 +221,17 @@ public sealed class VppDocumentCommands(VppDocument doc)
 
     public void RemoveSelected()
     {
-        var names = Selected.Select(s => s.Name).ToList();
+        var removed = Selected;
+        var names = removed.Select(s => s.Name).ToList();
         if (names.Count == 0 || doc.IsBusy || doc.RefuseReadOnly()) return;
         if (doc.Module.Settings.ConfirmRemove &&
             !Dialogs.Confirm(names.Count == 1 ? $"Remove {names[0]}?" : $"Remove {names.Count} entries?", "You can undo this with Ctrl+Z until the packfile is saved.", "Remove"))
             return;
-        int index = doc.Current.IndexOf(names[0]);
-        if (!doc.ApplyEdit(names.Count == 1 ? $"Remove {names[0]}" : $"Remove {names.Count:N0} entries", p => VppEdit.Remove(p, names))) return;
+        int index = doc.Current.IndexOf(removed[0]);
+        if (!doc.ApplyEdit(names.Count == 1 ? $"Remove {names[0]}" : $"Remove {names.Count:N0} entries", p => VppEdit.Remove(p, removed))) return;
         // select the entry that took the first removed one's place, so Del can be pressed again
         var items = doc.Current.Items;
-        if (items.Length > 0) doc.SelectNames([items[Math.Clamp(index, 0, items.Length - 1)].Name]);
+        if (items.Length > 0) doc.SelectItem(items[Math.Clamp(index, 0, items.Length - 1)]);
         doc.ShowStatus(names.Count == 1 ? $"Removed {names[0]}" : $"Removed {names.Count:N0} entries");
     }
 
@@ -240,9 +241,14 @@ public sealed class VppDocumentCommands(VppDocument doc)
         if (HasSingleSelection && !doc.RefuseReadOnly()) doc.BeginRenameHandler?.Invoke(Selected[0]);
     }
 
+    /// <summary>Renames the entry the packfile's lookup finds for a name: see <see cref="Rename(VppItem, string)"/>.</summary>
+    public string? Rename(string oldName, string newName) =>
+        doc.Current.Find(oldName) is { } item ? Rename(item, newName) : $"The packfile has no entry named '{oldName}'.";
+
     /// <summary>Renames one entry as an undo step. Returns null when done, else why not (also shown in the status bar).</summary>
-    public string? Rename(string oldName, string newName)
+    public string? Rename(VppItem item, string newName)
     {
+        string oldName = item.Name;
         newName = newName.Trim();
         if (doc.IsBusy) return "Wait for the current operation to finish.";
         if (doc.RefuseReadOnly()) return doc.ReadOnlyReason;
@@ -251,14 +257,14 @@ public sealed class VppDocumentCommands(VppDocument doc)
         if (VppNames.Validate(newName) is { } invalid) { doc.ShowStatus("Not renamed: " + invalid); return invalid; }
         try
         {
-            if (!doc.ApplyEdit($"Rename {oldName} to {newName}", p => VppEdit.Rename(p, oldName, newName))) return null;
+            if (!doc.ApplyEdit($"Rename {oldName} to {newName}", p => VppEdit.Rename(p, item, newName))) return null;
         }
         catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException)
         {
             doc.ShowStatus("Not renamed: " + ex.Message);
             return ex.Message;
         }
-        if (doc.HasWorkFolder) doc.Work.NoteRenamed(oldName, newName);
+        if (doc.HasWorkFolder) doc.Work.NoteRenamed(item.Source, newName);
         doc.SelectNames([newName]);
         return null;
     }
@@ -267,14 +273,14 @@ public sealed class VppDocumentCommands(VppDocument doc)
     public bool CanRenameToFit => HasSelection && !doc.IsReadOnly && Selected.Any(i => VppValidator.IsNameTooLongForGame(i.Name));
 
     /// <summary>
-    /// "Rename to fit...": gives every selected entry (or <paramref name="names"/>) whose name is too long for the game
+    /// "Rename to fit...": gives every selected entry whose name is too long for the game
     /// a name of at most 31 characters, as ONE undo step. Asks first (showing the new names and that tables, meshes and
     /// levels naming the old ones need the same change) unless <paramref name="confirm"/> is false. Returns the renames done.
     /// </summary>
-    public IReadOnlyList<(string OldName, string NewName)> RenameToFit(IReadOnlyList<string>? names = null, bool confirm = true)
+    public IReadOnlyList<(string OldName, string NewName)> RenameToFit(bool confirm = true)
     {
         if (doc.IsBusy || doc.RefuseReadOnly()) return [];
-        var targets = (names ?? Selected.Select(i => i.Name).ToList()).Where(VppValidator.IsNameTooLongForGame).ToList();
+        var targets = Selected.Where(i => VppValidator.IsNameTooLongForGame(i.Name)).ToList();
         if (targets.Count == 0)
         {
             doc.ShowStatus($"No selected entry has a name longer than {VppValidator.MaxAssetNameLength} characters.");
@@ -283,7 +289,7 @@ public sealed class VppDocumentCommands(VppDocument doc)
         var package = doc.Current;
         var taken = new HashSet<string>(package.Items.Select(i => i.Name), StringComparer.OrdinalIgnoreCase);
         var renames = new List<(string OldName, string NewName)>();
-        foreach (var old in targets)
+        foreach (string old in targets.Select(i => i.Name))
         {
             taken.Remove(old);
             string proposed = VppEdit.ShortName(old, taken.Contains);
@@ -303,14 +309,14 @@ public sealed class VppDocumentCommands(VppDocument doc)
         try
         {
             string label = renames.Count == 1 ? $"Rename {renames[0].OldName} to {renames[0].NewName}" : $"Rename {renames.Count:N0} entries to fit {VppValidator.MaxAssetNameLength} characters";
-            if (!doc.ApplyEdit(label, p => VppEdit.RenameMany(p, renames))) return [];
+            if (!doc.ApplyEdit(label, p => VppEdit.RenameMany(p, targets.Zip(renames, (item, r) => (item, r.NewName))))) return [];
         }
         catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException)
         {
             doc.ShowStatus("Not renamed: " + ex.Message);
             return [];
         }
-        if (doc.HasWorkFolder) foreach (var (o, n) in renames) doc.Work.NoteRenamed(o, n);
+        if (doc.HasWorkFolder) foreach (var (item, r) in targets.Zip(renames)) doc.Work.NoteRenamed(item.Source, r.NewName);
         doc.SelectNames([.. renames.Select(r => r.NewName)]);
         doc.ShowStatus(renames.Count == 1 ? $"Renamed to {renames[0].NewName}" : $"Renamed {renames.Count:N0} entries to fit");
         return renames;
@@ -319,20 +325,22 @@ public sealed class VppDocumentCommands(VppDocument doc)
     public void ReplaceSelected()
     {
         if (!HasSingleSelection || doc.RefuseReadOnly()) return;
-        var name = Selected[0].Name;
+        var item = Selected[0];
+        var name = item.Name;
         var ext = Path.GetExtension(name);
         var files = Dialogs.OpenFiles(_lastAddFolder, $"Replace {name}", (ext.Length > 0 ? $"{ext} files (*{ext})|*{ext}|" : string.Empty) + "All files (*.*)|*.*", multiselect: false);
-        if (files.Length == 1) ReplaceWith(name, files[0]);
+        if (files.Length == 1) ReplaceWith(item, files[0]);
     }
 
-    /// <summary>Replaces <paramref name="name"/>'s data with <paramref name="file"/> as one undo step.</summary>
-    public bool ReplaceWith(string name, string file)
+    /// <summary>Replaces <paramref name="item"/>'s data with <paramref name="file"/> as one undo step.</summary>
+    public bool ReplaceWith(VppItem item, string file)
     {
+        string name = item.Name;
         try
         {
             var source = FileSource.FromFile(file);
             _lastAddFolder = Path.GetDirectoryName(file);
-            return doc.ApplyEdit($"Replace {name}", p => VppEdit.Replace(p, name, source));
+            return doc.ApplyEdit($"Replace {name}", p => VppEdit.Replace(p, item, source));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or KeyNotFoundException or ArgumentException)
         {
@@ -609,9 +617,15 @@ public sealed class VppDocumentCommands(VppDocument doc)
         if (taken.Count == 0) return false;
         string label = taken.Count == 1 ? $"Update {taken[0].EntryName} from its work copy" : $"Update {taken.Count} entries from work copies";
         // each copy remembers the source it becomes, so it keeps finding its entry (also after undo/redo of this step)
-        var sources = taken.Select(t => (t.EntryName, Source: (VppSource)FileSource.FromFile(t.SnapshotPath))).ToList();
+        var sources = taken.Select(t => (t.EntryName, Item: doc.Work.ItemOf(t.CopyPath, doc.Current), Source: (VppSource)FileSource.FromFile(t.SnapshotPath))).ToList();
         for (int i = 0; i < taken.Count; i++) doc.Work.NoteTaken(taken[i].CopyPath, sources[i].Source);
-        bool changed = doc.ApplyEdit(label, p => VppEdit.AddSources(p, sources, VppClashPolicy.Replace).Package);
+        bool changed = doc.ApplyEdit(label, p =>
+        {
+            // one that was removed meanwhile is added again, never over another entry of its name
+            foreach (var (name, item, source) in sources)
+                p = item is not null ? VppEdit.Replace(p, item, source) : VppEdit.AddSources(p, [(name, source)], VppClashPolicy.KeepBoth).Package;
+            return p;
+        });
         if (changed) doc.ShowStatus(label + " (save the packfile to keep it)");
         return changed;
     }

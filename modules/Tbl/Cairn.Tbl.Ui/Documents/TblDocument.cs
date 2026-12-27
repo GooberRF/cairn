@@ -257,15 +257,8 @@ public sealed class TblDocument : DocumentBase, IDocumentContent
     private TblLintContext LintContext()
     {
         AssetResolver resolver = _siblings.Layer(Resolver) ?? Resolver;
-        var baseContext = TblLintContext.ForResolver(resolver, _module.Index);
         _lintGameDirectory = Shell.Settings.GameDirectory;
-        return new TblLintContext
-        {
-            FileExists = _module.Index.Sources.Count == 0 && !Shell.Assets.HasSources && _siblings is null ? null : baseContext.FileExists,
-            Index = _module.Index.Sources.Count == 0 ? null : _module.Index,
-            Encoding = _encoding,
-            NewLine = LineEndings.ToText(LineEnding),
-        };
+        return TblLintContext.ForTable(resolver, _module.Index, Shell.Assets.HasSources || _siblings is not null, _encoding, LineEnding);
     }
 
     // The game folder when the lint context was made (read on the UI thread, used by the lint on any thread).
@@ -330,10 +323,9 @@ public sealed class TblDocument : DocumentBase, IDocumentContent
     /// <summary>Applies a quick fix: its text edits, or the encoding change the byte-order-mark fix stands for.</summary>
     public void ApplyQuickFix(TblDiagnostic diagnostic, TblQuickFix fix)
     {
-        if (fix.Edits.IsEmpty && diagnostic.Code == TblRules.ByteOrderMark.Code)
+        if (TblQuickFixes.ChangesEncoding(diagnostic, fix))
         {
-            // A mark over 8-bit bytes keeps them 8-bit: only the mark goes.
-            Encoding = _encoding == TblFileEncoding.Latin1Bom ? TblFileEncoding.Latin1 : TblFileEncoding.Utf8;
+            Encoding = TblQuickFixes.WithoutByteOrderMark(_encoding);
             ShowStatus("The table will be saved without a byte-order mark.");
             return;
         }
@@ -362,18 +354,11 @@ public sealed class TblDocument : DocumentBase, IDocumentContent
         ApplyEdits(fix.Edits);
     }
 
-    /// <summary>The quick fixes for <paramref name="diagnostic"/>, including the encoding fix the core leaves to the UI.</summary>
-    public static IReadOnlyList<TblQuickFix> FixesFor(TblDiagnostic diagnostic)
-    {
-        if (diagnostic.Code == TblRules.ByteOrderMark.Code && diagnostic.QuickFixes.IsEmpty)
-        {
-            return [new TblQuickFix(SaveWithoutBomTitle, [])];
-        }
-        return diagnostic.QuickFixes;
-    }
+    /// <summary>The quick fixes for <paramref name="diagnostic"/>, including the encoding fix that is no text edit.</summary>
+    public static IReadOnlyList<TblQuickFix> FixesFor(TblDiagnostic diagnostic) => TblQuickFixes.For(diagnostic);
 
     /// <summary>Title of the byte-order-mark quick fix.</summary>
-    public const string SaveWithoutBomTitle = "Save without byte-order mark";
+    public const string SaveWithoutBomTitle = TblQuickFixes.SaveWithoutBomTitle;
 
     // ── Saving, reloading, recovery ───────────────────────────────────────────────────────────────────────────
 

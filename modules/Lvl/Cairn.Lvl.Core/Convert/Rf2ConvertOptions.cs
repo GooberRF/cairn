@@ -21,6 +21,12 @@ public sealed partial record LvlRf2Options
     /// <summary>REDUX's jump pad scale: RF2's gravity is 15 against Red Faction's 9.8, so the same jump height needs sqrt(9.8 / 15) of the push.</summary>
     public const float DefaultJumpPadScale = 0.8083f;
 
+    /// <summary>The number that every factor and range here must be below.</summary>
+    public const float NumberLimit = 1e6f;
+
+    /// <summary>True when a factor or range can be used: above 0 and below <see cref="NumberLimit"/>.</summary>
+    public static bool IsValidNumber(float value) => float.IsFinite(value) && value > 0 && value < NumberLimit;
+
     /// <summary>The corona light range used when the per-level fit has too few samples (REDUX's 40 m).</summary>
     public const float FallbackCoronaRange = 40f;
 

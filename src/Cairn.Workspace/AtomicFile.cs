@@ -68,7 +68,24 @@ public static class AtomicFile
         Replace(path, temp => File.WriteAllText(temp, text, Utf8NoBom));
     }
 
-    private static void Replace(string path, Action<string> writeTemp)
+    /// <summary>
+    /// The same for a caller that must be sure of what it replaces: once the new content is complete in the temporary
+    /// file, <paramref name="beforeReplace"/> has the last word and may throw, which leaves the destination as it was.
+    /// </summary>
+    /// <param name="path">The destination.</param>
+    /// <param name="writeTemp">Writes the content to the path it is given.</param>
+    /// <param name="beforeReplace">
+    /// Is given the temporary file's path. What it returns is kept open until the destination is replaced (a handle on the
+    /// destination must share deleting). Null when there is no destination yet: one that appears is not replaced.
+    /// </param>
+    public static void Write(string path, Action<string> writeTemp, Func<string, IDisposable?> beforeReplace)
+    {
+        ArgumentNullException.ThrowIfNull(writeTemp);
+        ArgumentNullException.ThrowIfNull(beforeReplace);
+        Replace(path, writeTemp, beforeReplace);
+    }
+
+    private static void Replace(string path, Action<string> writeTemp, Func<string, IDisposable?>? beforeReplace = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
 
@@ -83,7 +100,8 @@ public static class AtomicFile
         try
         {
             writeTemp(temp);
-            if (File.Exists(path))
+            using var held = beforeReplace?.Invoke(temp);
+            if (beforeReplace is null ? File.Exists(path) : held is not null)
             {
                 // Replace keeps the destination's identity (ACLs, hard links) where it can.
                 File.Replace(temp, path, destinationBackupFileName: null, ignoreMetadataErrors: true);

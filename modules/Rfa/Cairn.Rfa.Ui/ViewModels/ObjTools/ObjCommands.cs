@@ -122,7 +122,7 @@ public sealed class ObjCommands
     }
 
     /// <summary>True for a .obj name.</summary>
-    public static bool IsObj(string name) => name.EndsWith(".obj", StringComparison.OrdinalIgnoreCase);
+    public static bool IsObj(string name) => RfaConversions.IsObj(name);
 
     /// <summary>
     /// Runs a Convert to… request that involves OBJ (see <see cref="RfaModule"/>'s targets). Interactive requests show the
@@ -133,7 +133,7 @@ public sealed class ObjCommands
     {
         ArgumentNullException.ThrowIfNull(request);
         string target = request.TargetExtension.ToLowerInvariant();
-        string baseName = GltfText.SafeFileName(Path.GetFileNameWithoutExtension(request.FileName), "converted");
+        string baseName = RfaConversions.ConvertedStem(request.FileName);
         string? folder = request.FilePath is { } p ? Path.GetDirectoryName(Path.GetFullPath(p)) : null;
         string outputFolder = request.OutputFolder ?? _shell.DefaultOutputFolder(_shell.Settings.Get<string>(ObjExportViewModel.FolderSettingKey));
         try

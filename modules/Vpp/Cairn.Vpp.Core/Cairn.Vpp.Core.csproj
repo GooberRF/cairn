@@ -27,6 +27,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Cairn.Vpp.Tests" />
     <InternalsVisibleTo Include="Cairn.Vpp.Ui" />
+    <!-- The synthetic archives, for the command-line program's tests. -->
+    <InternalsVisibleTo Include="Cairn.Automation.Tests" />
   </ItemGroup>
 
 </Project>

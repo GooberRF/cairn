@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Cairn.Formats;
 using Cairn.Formats.Imaging;
 using Cairn.Vf.Formats;
 using Cairn.Vf.Model;
@@ -49,6 +50,27 @@ public static class VfSheet
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
     };
+
+    /// <summary>The most extra cell width the app offers.</summary>
+    public const int MaxExtraWidth = 64;
+
+    /// <summary>What a font converts to.</summary>
+    public static ConversionTargetInfo Target { get; } =
+        new(".png", "Image sheet (.png + .json)", "Write the glyphs as a PNG grid plus a JSON file of every metric, to edit in an image editor and import back", false);
+
+    /// <summary>The name of the sheet image of a font ("bigfont.vf" → "bigfont.png").</summary>
+    public static string ImageNameFor(string fontName) => Path.GetFileNameWithoutExtension(fontName) + ".png";
+
+    /// <summary>The sidecar next to a sheet image ("x.png" → "x.json"); a name or a path.</summary>
+    public static string SidecarOf(string imagePath) => Path.ChangeExtension(imagePath, ".json");
+
+    /// <summary>The two files of a sheet: the PNG named <paramref name="imageName"/>, and the sidecar that goes beside it (<see cref="SidecarOf"/>).</summary>
+    /// <exception cref="VfSheetException">The font has nothing to write.</exception>
+    public static (byte[] Png, byte[] Sidecar) ExportFiles(VfFont font, string imageName, VfSheetOptions? options = null)
+    {
+        var (image, json) = Export(font, imageName, options);
+        return (PngEncoder.Encode(image), System.Text.Encoding.UTF8.GetBytes(json));
+    }
 
     /// <summary>The sheet image and its sidecar text for <paramref name="font"/>.</summary>
     /// <param name="font">The font.</param>

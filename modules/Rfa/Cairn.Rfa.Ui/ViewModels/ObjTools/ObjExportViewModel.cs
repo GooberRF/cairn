@@ -62,7 +62,7 @@ public sealed class ObjExportViewModel : ObservableObject
         if (lodCount > 1) LodChoices.Add(new ObjLodChoice(null, "Every LOD, each as its own object (name_LOD0, name_LOD1…)"));
         _lod = LodChoices[0];
         string folder = shell.DefaultOutputFolder(shell.Settings.Get<string>(FolderSettingKey));
-        _outputPath = Path.Combine(folder, GltfText.SafeFileName(BaseName, "export") + ".obj");
+        _outputPath = Path.Combine(folder, RfaConversions.SafeFileName(BaseName, "export") + ".obj");
         BrowseCommand = new RelayCommand(Browse, () => !_isExporting);
         ExportCommand = new RelayCommand(() => _ = ExportAsync(), () => CanExport);
     }
@@ -390,9 +390,7 @@ public sealed class ObjExportViewModel : ObservableObject
         lines.Add(new GltfResultLine($"{(options.Lod is { } l ? $"LOD {l}" : "Every LOD")}: {GltfText.Count(obj.Objects.Count, "object")}, {GltfText.Count(obj.FaceCount, "triangle")}, "
             + $"{GltfText.Count(obj.Positions.Count, "position")}, {GltfText.Count(result.Mtl.Materials.Count, "material")}"));
         lines.Add(new GltfResultLine(options.WriteMetadata ? "Cairn's metadata lines written: importing back here restores what OBJ cannot hold." : "No metadata lines."));
-        if (result.MissingTextures.Length > 0)
-            lines.Add(new GltfResultLine($"Textures not found or not decodable (the .mtl names the RF texture): {string.Join(", ", result.MissingTextures)}", true));
-        foreach (string w in result.Warnings.Where(w => !w.StartsWith("Texture '", StringComparison.Ordinal))) lines.Add(new GltfResultLine(w, true));
+        lines.AddRange(result.Notes().Select(n => new GltfResultLine(n, true)));
         return lines;
     }
 }

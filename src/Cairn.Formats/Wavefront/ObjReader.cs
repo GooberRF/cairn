@@ -106,9 +106,9 @@ public static class ObjReader
 
     /// <summary>
     /// Reads every <c>mtllib</c> the document names, relative to <paramref name="objFolder"/>, into one
-    /// library (materials in file order). A library that is not found under its stored path is also
-    /// looked for by its file name in the folder (exporters often store the author's absolute path);
-    /// still missing ones are listed in <c>Missing</c>.
+    /// library (materials in file order). A stored path is followed only inside the folder. A library that
+    /// is not found there is also looked for by its file name in the folder (exporters often store the
+    /// author's absolute path); still missing ones are listed in <c>Missing</c>.
     /// </summary>
     /// <exception cref="AssetFormatException">A library exists but is not a readable MTL.</exception>
     public static (MtlDocument Materials, IReadOnlyList<string> Missing) ReadMaterialLibraries(ObjDocument obj, string objFolder, long maxBytes = DefaultMaxBytes)
@@ -127,30 +127,55 @@ public static class ObjReader
                 continue;
             }
             if (!seen.Add(path)) continue;
-            var mtl = ReadMtlFile(path, maxBytes);
-            int offset = merged.Materials.Count;
-            merged.Materials.AddRange(mtl.Materials);
-            foreach (var comment in mtl.Comments)
-                merged.Comments.Add(comment with { MaterialIndex = comment.MaterialIndex < 0 ? offset - 1 : comment.MaterialIndex + offset });
+            Append(merged, ReadMtlFile(path, maxBytes));
         }
         return (merged, missing);
     }
 
+    /// <summary>
+    /// The same for a document that is not a file on disk: <paramref name="read"/> gives a library's content by its
+    /// name as stored, or null when there is none.
+    /// </summary>
+    /// <exception cref="AssetFormatException">A library is not a readable MTL.</exception>
+    public static (MtlDocument Materials, IReadOnlyList<string> Missing) ReadMaterialLibraries(ObjDocument obj, Func<string, byte[]?> read)
+    {
+        ArgumentNullException.ThrowIfNull(obj);
+        ArgumentNullException.ThrowIfNull(read);
+        var merged = new MtlDocument();
+        var missing = new List<string>();
+        foreach (string library in obj.MaterialLibraries.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (read(library) is { } data) Append(merged, ReadMtl(data, library));
+            else missing.Add(library);
+        }
+        return (merged, missing);
+    }
+
+    private static void Append(MtlDocument merged, MtlDocument mtl)
+    {
+        int offset = merged.Materials.Count;
+        merged.Materials.AddRange(mtl.Materials);
+        foreach (var comment in mtl.Comments)
+            merged.Comments.Add(comment with { MaterialIndex = comment.MaterialIndex < 0 ? offset - 1 : comment.MaterialIndex + offset });
+    }
+
+    /// <summary>The library's file: its stored path when that is inside the folder, else the file of its name in the folder. Null when there is neither.</summary>
     private static string? FindLibrary(string folder, string library)
     {
-        try
+        string root = Path.GetFullPath(folder);
+        string inside = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        return Inside(library) ?? Inside(Path.GetFileName(library));
+
+        string? Inside(string name)
         {
-            string stored = Path.GetFullPath(Path.Combine(folder, library));
-            if (File.Exists(stored)) return stored;
-            int cut = Math.Max(library.LastIndexOf('/'), library.LastIndexOf('\\'));
-            if (cut >= 0)
+            try
             {
-                string byName = Path.Combine(folder, library[(cut + 1)..]);
-                if (File.Exists(byName)) return Path.GetFullPath(byName);
+                string path = Path.GetFullPath(Path.Combine(root, name));
+                // the .obj can be from anyone: a path that leads out of its folder is not even looked at
+                return path.StartsWith(inside, StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? path : null;
             }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
         }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }
-        return null;
     }
 
     /// <summary>Applies one typed material statement; false when the keyword is not typed or its value does not parse.</summary>

@@ -239,6 +239,21 @@ public static class VppExtraction
         }
     }
 
+    /// <summary>
+    /// True when Windows treats <paramref name="fileName"/> as a DOS device: the part before the FIRST dot, without
+    /// trailing spaces, is CON, PRN, AUX, NUL, COM0-9 / LPT0-9 (superscript digits too), CONIN$ or CONOUT$
+    /// ("con.foo.tga" and "nul .tga" are devices). Knows more of them than <see cref="IsSafeEntryName"/>.
+    /// </summary>
+    public static bool IsDeviceName(string fileName)
+    {
+        ArgumentNullException.ThrowIfNull(fileName);
+        int dot = fileName.IndexOf('.');
+        string stem = (dot < 0 ? fileName : fileName[..dot]).TrimEnd(' ').ToUpperInvariant();
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$") return true;
+        return stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+            && (char.IsAsciiDigit(stem[3]) || stem[3] is '¹' or '²' or '³');
+    }
+
     private static readonly string[] ReservedNames =
     [
         "CON", "PRN", "AUX", "NUL",

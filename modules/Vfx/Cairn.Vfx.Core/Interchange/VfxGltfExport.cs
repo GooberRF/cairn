@@ -106,6 +106,15 @@ public static class VfxGltfExport
         else GltfWriter.WriteGltf(doc, path, new GltfWriteOptions { Indented = false });
     }
 
+    /// <summary>The files <see cref="Save"/> writes for a .gltf or .glb name, in memory: the main one first.</summary>
+    public static IReadOnlyList<(string Name, byte[] Bytes)> Files(VfxFile file, string fileName)
+    {
+        ArgumentNullException.ThrowIfNull(fileName);
+        var doc = Export(file, new VfxGltfExportOptions { SourceName = Path.GetFileNameWithoutExtension(fileName) });
+        return fileName.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) ? [(fileName, GltfWriter.ToGlb(doc))]
+            : GltfWriter.GltfFiles(doc, fileName, new GltfWriteOptions { Indented = false });
+    }
+
     internal static string TagText(uint tag) =>
         tag switch
         {
@@ -407,6 +416,11 @@ public static class VfxGltfExport
                     ["bias"] = r.Bias, ["ease_in"] = r.EaseIn, ["ease_out"] = r.EaseOut }).ToArray()),
             };
 
+        for (int f = 0; f < m.Faces.Length; f++)
+            foreach (int v in new[] { m.Faces[f].V0, m.Faces[f].V1, m.Faces[f].V2 })
+                if ((uint)v >= (uint)m.NumVertices)
+                    throw new ArgumentException($"Mesh '{m.Name}', face {f} uses vertex {v}, which is not one of the mesh's {m.NumVertices} vertices.");
+
         // Geometry: frame-0 positions split per corner by (vertex, uv, color); normals by RF's smoothing rule.
         var pos0 = m.DecodePositions(0) ?? m.LegacyPositions?.ToArray() ?? new Vector3[m.NumVertices];
         var uv0 = m.Frames.Length > 0 ? m.Frames[0].Uvs : null;
@@ -444,13 +458,16 @@ public static class VfxGltfExport
                     targets.Add(new() { ["POSITION"] = buf.AddVector3(source.Select((s, g) => VfxGltfSpace.Vector(pi[s]) - gPos[g]).ToArray(), 34962, minMax: true) });
                 }
             int triangles = 0;
-            int slots = Math.Max(m.MaterialCount, m.Faces.Length == 0 ? 0 : m.Faces.Max(f => f.MaterialIndex) + 1);
-            for (int slot = 0; slot < slots; slot++)
+            // only the slots that faces use: a damaged face can name any number
+            var slots = new SortedDictionary<int, List<int>>();
+            for (int f = 0; f < m.Faces.Length; f++)
             {
-                var idx = new List<int>();
-                for (int f = 0; f < m.Faces.Length; f++)
-                    if (m.Faces[f].MaterialIndex == slot) idx.AddRange([corner[f * 3], corner[f * 3 + 2], corner[f * 3 + 1]]);
-                if (idx.Count < 3) continue;
+                if (m.Faces[f].MaterialIndex < 0) continue;
+                if (!slots.TryGetValue(m.Faces[f].MaterialIndex, out var corners)) slots[m.Faces[f].MaterialIndex] = corners = [];
+                corners.AddRange([corner[f * 3], corner[f * 3 + 2], corner[f * 3 + 1]]);
+            }
+            foreach (var (slot, idx) in slots)
+            {
                 var prim = new GltfPrimitive { Indices = buf.AddIndices(idx.ToArray()), Mode = 4,
                     Extras = new JsonObject { ["rf_type"] = "vfx_mesh_primitive", ["rf_face_material_index"] = slot } };
                 prim.Attributes["POSITION"] = aPos; prim.Attributes["NORMAL"] = aNrm; prim.Attributes["TEXCOORD_0"] = aUv; prim.Attributes["COLOR_0"] = aCol;

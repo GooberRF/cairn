@@ -91,15 +91,22 @@ public static class ObjWriter
     public static void WriteFiles(string objPath, ObjDocument doc, MtlDocument? mtl, ObjWriteOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(objPath);
+        string folder = Path.GetDirectoryName(Path.GetFullPath(objPath)) ?? "";
+        var files = Files(Path.GetFileName(objPath), doc, mtl, options);
+        foreach (var (name, bytes) in files.Skip(1)) AtomicFile.WriteAllBytes(Path.Combine(folder, name), bytes);
+        AtomicFile.WriteAllBytes(objPath, files[0].Bytes);
+    }
+
+    /// <summary>What <see cref="WriteFiles"/> writes for an .obj named <paramref name="objName"/>, in memory: the .obj first, then its .mtl.</summary>
+    /// <exception cref="ArgumentException">The document is inconsistent.</exception>
+    public static IReadOnlyList<(string Name, byte[] Bytes)> Files(string objName, ObjDocument doc, MtlDocument? mtl, ObjWriteOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(objName);
         ArgumentNullException.ThrowIfNull(doc);
-        string? mtlName = mtl is null ? null : Path.GetFileNameWithoutExtension(objPath) + ".mtl";
-        string objText = Write(doc, options, mtlName);
-        if (mtl is not null)
-        {
-            string mtlText = WriteMtl(mtl, options);
-            AtomicFile.WriteAllText(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(objPath)) ?? "", mtlName!), mtlText);
-        }
-        AtomicFile.WriteAllText(objPath, objText);
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        string? mtlName = mtl is null ? null : Path.GetFileNameWithoutExtension(objName) + ".mtl";
+        var obj = (objName, utf8.GetBytes(Write(doc, options, mtlName)));
+        return mtl is null ? [obj] : [obj, (mtlName!, utf8.GetBytes(WriteMtl(mtl, options)))];
     }
 
     private static string Write(ObjDocument doc, ObjWriteOptions? options, string? materialLibrary)

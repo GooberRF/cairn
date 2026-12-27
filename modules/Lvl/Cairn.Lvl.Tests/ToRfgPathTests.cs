@@ -166,6 +166,50 @@ public sealed class ToRfgPathTests : IDisposable
         Assert.Contains(name, FaceTextures(Group(LvlConverter.ObjToRfg(obj, mtl, "nl.obj"))));
     }
 
+    [Theory]
+    [InlineData("box.mtl", "beside.tga")]
+    [InlineData("sub/box.mtl", "below.tga")]
+    [InlineData("../elsewhere/only.mtl", "wall.tga")]
+    [InlineData("../elsewhere/box.mtl", "beside.tga")] // an author's own path: the file of that name beside the .obj
+    [InlineData("Q:/author/box.mtl", "beside.tga")]
+    public void An_obj_takes_its_materials_from_its_own_folder_only(string library, string texture)
+    {
+        foreach (var (path, image) in new[] { ("in/box.mtl", "beside"), ("in/sub/box.mtl", "below"), ("elsewhere/box.mtl", "outside"), ("elsewhere/only.mtl", "outside") })
+        {
+            string file = Path.Combine(_folder, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, $"newmtl wall\nmap_Kd {image}.tga\n");
+        }
+        string obj = $"mtllib {library}\no box\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nvt 0 0\nusemtl wall\nf 1/1 3/1 2/1\nf 1/1 2/1 4/1\nf 1/1 4/1 3/1\nf 2/1 3/1 4/1\n";
+        string objPath = Path.Combine(_folder, "in", "box.obj");
+        var conversion = LvlConvertJobs.MeshToRfg(System.Text.Encoding.ASCII.GetBytes(obj), "box.obj", objPath, null, new RfgImportOptions());
+        Assert.All(FaceTextures(Group(conversion)), t => Assert.Equal(texture, t));
+        AssertMissing(conversion, library, texture == "wall.tga");
+        File.WriteAllText(objPath, obj);
+        var fromFile = LvlConverter.FileToRfg(objPath);
+        Assert.All(FaceTextures(Group(fromFile)), t => Assert.Equal(texture, t));
+        AssertMissing(fromFile, library, texture == "wall.tga");
+    }
+
+    /// <summary>A library that was not found is said as the mesh import says it.</summary>
+    private static void AssertMissing(LvlConversion conversion, string library, bool missing)
+    {
+        var said = Cairn.Rfa.Interchange.ObjMeshImport.MissingLibrary(library);
+        Assert.Equal(missing ? [(LvlIssueSeverity.Warning, said.Message)] : [], conversion.Report.Issues.Where(i => i.Code == said.Code).Select(i => (i.Severity, i.Message)));
+    }
+
+    [Theory]
+    [InlineData("box.mtl", "beside.tga")]
+    [InlineData("Q:/author/box.mtl", "beside.tga")]
+    [InlineData("gone.mtl", "wall.tga")]
+    public void An_obj_in_a_packfile_takes_its_materials_from_the_packfile(string library, string texture)
+    {
+        byte[] obj = System.Text.Encoding.ASCII.GetBytes($"mtllib {library}\no box\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nvt 0 0\nusemtl wall\nf 1/1 3/1 2/1\nf 1/1 2/1 4/1\nf 1/1 4/1 3/1\nf 2/1 3/1 4/1\n");
+        var conversion = LvlConvertJobs.MeshToRfg(obj, "box.obj", null, n => n == "box.mtl" ? "newmtl wall\nmap_Kd beside.tga\n"u8.ToArray() : null, new RfgImportOptions());
+        Assert.All(FaceTextures(Group(conversion)), t => Assert.Equal(texture, t));
+        AssertMissing(conversion, library, texture == "wall.tga");
+    }
+
     [Fact]
     public void Metadata_text_keeps_line_breaks_quotes_and_backslashes_on_one_line()
     {

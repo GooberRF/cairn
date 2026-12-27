@@ -38,7 +38,8 @@ public sealed class VppArchive
         Version = version;
         Entries = entries;
         _byName = new Dictionary<string, VppEntry>(StringComparer.OrdinalIgnoreCase);
-        foreach (var e in entries) _byName.TryAdd(e.Name, e);
+        // Of entries with one name the game uses the last (Alpine Faction's vpackfile.cpp, and the stock game).
+        foreach (var e in entries) _byName[e.Name] = e;
     }
 
     /// <summary>Full path to the archive on disk.</summary>
@@ -129,7 +130,7 @@ public sealed class VppArchive
         return new VppArchive(path, version, entries);
     }
 
-    /// <summary>Finds an entry by name, ignoring case.</summary>
+    /// <summary>Finds an entry by name, ignoring case; of several with that name the last, as the game does.</summary>
     public bool TryGetEntry(string name, out VppEntry entry) => _byName.TryGetValue(name, out entry!);
 
     /// <summary>Opens an entry's bytes as a fresh, independent read-only stream.</summary>

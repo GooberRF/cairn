@@ -275,28 +275,14 @@ public sealed class SndModule : ModuleBase, IArchiveBatchConverter, IAssetConver
 
     // ── Convert to… (IAssetConverter): one sound, from a tab or a packfile entry ─────────────────────────────────
 
-    private static SoundOutputFormat? FormatFor(string extension) => extension.ToLowerInvariant() switch
-    {
-        ".wav" => SoundOutputFormat.Wav,
-        ".ogg" => SoundOutputFormat.Ogg,
-        _ => null,
-    };
+    private static SoundOutputFormat? FormatFor(string extension) => SoundConversion.FormatOf(extension);
 
     /// <summary>
     /// WAV and Ogg Vorbis for every sound Cairn decodes, except the source's own extension (the output never takes its
     /// place) and Ogg when the encoder is missing.
     /// </summary>
-    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName)
-    {
-        if (!SoundDecoder.CanDecode(sourceName)) return [];
-        string own = Path.GetExtension(sourceName);
-        var targets = new List<ConversionTarget>();
-        if (!own.Equals(".wav", StringComparison.OrdinalIgnoreCase))
-            targets.Add(new(".wav", "WAV (.wav)", "16-bit PCM WAVE, the decoded sound exactly (with its loop): into its packfile, next to it or into a folder", false));
-        if (!own.Equals(".ogg", StringComparison.OrdinalIgnoreCase) && OggVorbisWriter.IsAvailable)
-            targets.Add(new(".ogg", "Ogg Vorbis (.ogg)", "Compressed Ogg Vorbis at the quality you choose: into its packfile, next to it or into a folder", true));
-        return targets;
-    }
+    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName) =>
+        [.. SoundConversion.TargetsFor(sourceName).Where(t => FormatFor(t.Extension) != SoundOutputFormat.Ogg || OggVorbisWriter.IsAvailable).Select(ConversionTarget.From)];
 
     public bool CanConvert(string sourceName, string targetExtension) =>
         SoundDecoder.CanDecode(sourceName) && FormatFor(targetExtension) is { } format && (format != SoundOutputFormat.Ogg || OggVorbisWriter.IsAvailable);
@@ -395,7 +381,7 @@ public sealed class SndModule : ModuleBase, IArchiveBatchConverter, IAssetConver
         string place = intoPackfile ? request.ArchiveName : folder;
         // Names: two selected sounds that give one name (x.wav and x.aif to x.ogg) keep one, the game's .wav first; a name
         // already in the packfile or folder is left alone unless Replace is ticked and confirmed.
-        LeaveOutNameClashes(results);
+        SoundConversion.LeaveOutNameClashes(results);
         var existing = intoPackfile ? new HashSet<string>(request.AllEntries.Select(e => e.Name), StringComparer.OrdinalIgnoreCase) : null;
         bool Taken(SoundConvertResult r) => existing?.Contains(r.OutputName) ?? SafeExists(Path.Combine(folder, r.OutputName));
         var taken = results.Where(r => r.Succeeded && Taken(r)).ToList();
@@ -446,23 +432,6 @@ public sealed class SndModule : ModuleBase, IArchiveBatchConverter, IAssetConver
     {
         try { return File.Exists(path); }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
-    }
-
-    /// <summary>
-    /// Leaves out all but one of the converted sounds that share an output name (x.wav and x.aif both give x.ogg): the
-    /// one from a .wav (what the game plays), else the first; the others are reported, as the mesh batch does.
-    /// </summary>
-    internal static void LeaveOutNameClashes(List<SoundConvertResult> results)
-    {
-        static int Rank(string source) => Path.GetExtension(source).ToLowerInvariant() switch { ".wav" => 0, ".ogg" => 1, _ => 2 };
-        foreach (var group in results.Select((r, i) => (Result: r, Index: i)).Where(p => p.Result.Succeeded).GroupBy(p => p.Result.OutputName, StringComparer.OrdinalIgnoreCase))
-        {
-            if (group.Count() < 2) continue;
-            var keep = group.OrderBy(p => Rank(p.Result.SourceName)).ThenBy(p => p.Index).First();
-            foreach (var (r, i) in group)
-                if (i != keep.Index)
-                    results[i] = r with { Bytes = null, Skipped = true, Error = $"{keep.Result.SourceName} also makes {r.OutputName} and is converted instead; this one was left out" };
-        }
     }
 
     /// <summary>The batch report: failures first, then what was left out, then each kind of approximation once with how many sounds it concerns.</summary>

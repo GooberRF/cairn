@@ -57,6 +57,7 @@ public static class AtxAssetLinter
         var editor = new AtxEditor(parse.Text, parse);
         var diagnostics = new List<Diagnostic>();
         var frames = new List<ResolvedAsset>();
+        var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (int i = 0; i < model.Frames.Count; i++)
         {
@@ -68,7 +69,7 @@ public static class AtxAssetLinter
                 frames.Add(new ResolvedAsset(i, name ?? string.Empty, null, null, null));
                 continue; // already reported by the structural pass
             }
-            frames.Add(Resolve(resolver, i, name, cancellationToken));
+            frames.Add(Resolve(resolver, i, name, missing, cancellationToken));
         }
 
         // Frame existence and readability.
@@ -131,7 +132,7 @@ public static class AtxAssetLinter
         if (maskName is not null)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            mask = Resolve(resolver, -1, maskName, cancellationToken);
+            mask = Resolve(resolver, -1, maskName, missing, cancellationToken);
             var span = model.Header.AlphaMask!.ValueSpan;
             if (mask.Location is null)
             {
@@ -289,8 +290,10 @@ public static class AtxAssetLinter
     private static string ShortReference(ResolvedAsset first) => $"frame {first.Index}";
 
     private static ResolvedAsset Resolve(
-        AssetResolver resolver, int index, string name, CancellationToken cancellationToken)
+        AssetResolver resolver, int index, string name, HashSet<string> missing, CancellationToken cancellationToken)
     {
+        // Looking for a missing file goes through every place there is, and thousands of frames can share its name.
+        if (missing.Contains(name)) return new ResolvedAsset(index, name, null, null, null);
         AssetLocation? location;
         try
         {
@@ -301,7 +304,11 @@ public static class AtxAssetLinter
         {
             return new ResolvedAsset(index, name, null, null, ex.Message);
         }
-        if (location is null) return new ResolvedAsset(index, name, null, null, null);
+        if (location is null)
+        {
+            missing.Add(name);
+            return new ResolvedAsset(index, name, null, null, null);
+        }
 
         try
         {

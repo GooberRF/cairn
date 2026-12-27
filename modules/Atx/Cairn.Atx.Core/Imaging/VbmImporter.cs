@@ -1,4 +1,5 @@
 using Cairn.Atx.Text;
+using Cairn.Formats;
 using Cairn.Workspace;
 
 namespace Cairn.Atx.Imaging;
@@ -70,6 +71,19 @@ public enum VbmImportOutcome
 /// </summary>
 public static class VbmImporter
 {
+    /// <summary>What a VBM is imported as.</summary>
+    public static ConversionTargetInfo Target { get; } =
+        new(".atx", "Animated texture (.atx)", "Write the bitmap's frames as images plus an .atx that plays them at its frame rate, then open the .atx", false);
+
+    /// <summary>The content of the frame file at <paramref name="index"/> of <see cref="VbmImportPlan.FrameFileNames"/>.</summary>
+    /// <exception cref="ImageDecodeException">The frame is not all there, or cannot be decoded.</exception>
+    public static byte[] EncodeFrame(byte[] vbmBytes, VbmImportPlan plan, int index)
+    {
+        ArgumentNullException.ThrowIfNull(vbmBytes);
+        ArgumentNullException.ThrowIfNull(plan);
+        return TgaWriter.Write(VbmCodec.DecodeFrame(vbmBytes, plan.SourceFrames[index], plan.SourceName), plan.FramesHaveAlpha);
+    }
+
     /// <summary>
     /// Runs an import. Call it from a worker thread: it decodes, encodes and writes.
     /// </summary>
@@ -138,8 +152,7 @@ public static class VbmImporter
                 progress?.Report(new VbmImportProgress(i, plan.FrameFileNames.Count, name));
                 if (skip.Contains(target)) continue;
 
-                var image = VbmCodec.DecodeFrame(vbmBytes, plan.SourceFrames[i], plan.SourceName);
-                byte[] tga = TgaWriter.Write(image, plan.FramesHaveAlpha);
+                byte[] tga = EncodeFrame(vbmBytes, plan, i);
                 string temp = TempNameFor(target);
                 File.WriteAllBytes(temp, tga);
                 staged.Add((temp, target));

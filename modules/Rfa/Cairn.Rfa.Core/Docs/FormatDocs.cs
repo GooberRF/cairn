@@ -58,7 +58,7 @@ public sealed record FormatTopic(string Id, string Title, string Text);
 /// <summary>
 /// The field-by-field reference for RFA clips and V3C meshes: the single source for inspector
 /// tooltips and the Help → Format Reference page. Facts come from research/anim_retarget
-/// (rfa_format.md, v3c_skeleton.md), the format headers in research/rf_decomp/file-formats, RF.exe's
+/// (rfa_format.md, v3c_skeleton.md), reverse-engineered headers of the file formats, RF.exe's
 /// disassembly and Alpine Faction's source; DESIGN.md sections 4 and 9 record how they were settled.
 /// </summary>
 public static partial class FormatDocs

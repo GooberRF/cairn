@@ -163,7 +163,7 @@ public static class VppDocumentSelfTests
             ("add file", async () => await doc.Commands.AddPathsAsync([file])),
             ("add folder", async () => await doc.Commands.AddPathsAsync([folder], VppClashPolicy.KeepBoth)),
             ("rename", () => { ctx.Check(doc.Commands.Rename("entry0003.rfl", "renamed.rfl") is null, "rename accepted"); return Task.CompletedTask; }),
-            ("replace", () => { ctx.Check(doc.Commands.ReplaceWith("entry0004.tbl", file), "replace accepted"); return Task.CompletedTask; }),
+            ("replace", () => { ctx.Check(doc.Commands.ReplaceWith(doc.Current.Find("entry0004.tbl")!, file), "replace accepted"); return Task.CompletedTask; }),
             ("remove", () => { doc.SelectNames(["entry0005.vfx", "entry0006.rfa"]); doc.Commands.RemoveSelected(); return Task.CompletedTask; }),
             ("sort", () => { doc.Commands.SortPackfile(VppSortKey.Size, descending: true); return Task.CompletedTask; }),
         };
@@ -538,6 +538,49 @@ public static class VppDocumentSelfTests
         ctx.Check(doc.Commands.UpdateFromWorkCopies() && doc.Current.Count == count && Kit.Entry(doc.Current, "renamed.tbl").AsSpan().SequenceEqual(again),
             $"... and the update replaces the renamed entry ({string.Join(", ", doc.Current.Items.Select(i => i.Name))})");
         ctx.Shell.Close(doc);
+    }
+
+    /// <summary>In a packfile that holds a name twice, what is done with a selected row is done to that row.</summary>
+    [SelfTest("vpp.repeated-name-rows")]
+    public static async Task RepeatedNameRows(SelfTestContext ctx)
+    {
+        using var kit = new Kit(ctx);
+        foreach (int row in new[] { 0, 1 })
+        {
+            var package = new VppPackage(null, [new("a.tbl", new MemorySource([1]), VppItemState.Added), new("A.TBL", new MemorySource([2, 2]), VppItemState.Added), new("b.tbl", new MemorySource([3]), VppItemState.Added)]);
+            var doc = kit.Track(new VppDocument(kit.Module, package, "twice.vpp", null));
+            ctx.Shell.AddDocument(doc);
+            var other = package.Items[1 - row];
+            void Check(byte[] expected, string name, string what) => ctx.Check(
+                doc.Current.Count == 3 && ReferenceEquals(doc.Current.Items[1 - row], other) && doc.Current.Items[row].Name == name && doc.Current.Items[row].Source.ReadAll().AsSpan().SequenceEqual(expected)
+                    && doc.SelectedItems.Count == 1 && ReferenceEquals(doc.SelectedItems[0], doc.Current.Items[row]),
+                $"row {row}: {what} changes and keeps selected that row only ({string.Join(", ", doc.Current.Items.Select(i => $"{i.Name} {i.Size}"))}; selected {doc.SelectedItems.Count})");
+            string name = package.Items[row].Name;
+
+            doc.SelectItem(package.Items[row]);
+            string file = kit.File($"new{row}.tbl", 40, row);
+            byte[] replaced = await System.IO.File.ReadAllBytesAsync(file);
+            ctx.Check(doc.Commands.ReplaceWith(doc.SelectedItems[0], file), "replace accepted");
+            Check(replaced, name, "Replace");
+
+            await doc.Commands.OpenSelectedAsync();
+            string? copy = doc.Work.PathOf(name);
+            byte[] edited = [9, 8, 7, (byte)row];
+            await System.IO.File.WriteAllBytesAsync(copy!, edited);
+            doc.Work.Rescan();
+            ctx.Check(doc.Commands.UpdateFromWorkCopies(), "the edited work copy is taken in");
+            Check(edited, name, "Update packfile");
+
+            ctx.Check(doc.Commands.Rename(doc.SelectedItems[0], "c.tbl") is null, "rename accepted");
+            Check(edited, "c.tbl", "Rename");
+            doc.Undo();
+            doc.SelectItem(doc.Current.Items[row]); // the selection does not follow a rename that is undone
+            Check(edited, name, "Undo of the rename");
+
+            doc.Commands.RemoveSelected();
+            ctx.Check(doc.Current.Count == 2 && doc.Current.Items.Contains(other) && doc.SelectedItems.Count == 1, $"row {row}: Remove takes out that row only");
+            ctx.Shell.Close(doc);
+        }
     }
 
     [SelfTest("vpp.recovery")]

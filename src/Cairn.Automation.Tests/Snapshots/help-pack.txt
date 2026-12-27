@@ -1,0 +1,47 @@
+Usage: cairn-cli pack --out <file> [options]
+
+Builds a packfile (.vpp) from files, or from another packfile with entries added, replaced and
+removed. The result is checked first and refused when it has an error. Give the same file to --base
+and --out to change it in place. Never writes in the game's folder except under user_maps. Changing
+an existing packfile needs --if-hash, and the original is copied to the backup folder.
+
+This command writes files.
+
+Options:
+  --out <file>              The packfile to write. Required.
+  --base <file>             The packfile to start from; an empty one when left out. It is not
+                            changed, unless --out names it too.
+  --add <path>              A file to add under its own name, or a folder whose files to add,
+                            sub-folders included. A packfile has no folders, so only the names of
+                            the files are kept. May be repeated.
+  --remove <name>           An entry of the base packfile to leave out, every copy of it. This is
+                            done before anything is added. May be repeated.
+  --clash <replace|keep|fail>
+                            What to do when an added file has the name of an entry or of another
+                            added file: take the new one, keep the one that is there, or refuse.
+                            Case is ignored. Default: fail.
+  --if-hash <sha256>        The file's current SHA-256, as read, check and inspect give it. The
+                            command changes nothing when the file no longer has it.
+  --dry-run                 Check everything and show what would be added, replaced, removed and
+                            kept, and write nothing.
+  --force                   Change an existing file without --if-hash.
+  --backup-dir <folder>     Where the copy of a file is kept before it is changed. Default:
+                            %LOCALAPPDATA%\Cairn\cli-backups.
+
+Where assets are looked up:
+  --game-dir <folder>       The Red Faction folder to use in place of the one in the settings.
+  --mod <name>              Look assets up as when the game is started with this mod: the packfiles
+                            in mods\<name> of the game folder count too, loaded last. Without it
+                            they do not count.
+  --search <folder>         A search folder; those given replace the settings' search folders. May
+                            be repeated.
+  --settings <file>         The settings file to read in place of the app's own. The game folder is
+                            then not looked for on this machine.
+  --install <folder>        An install folder of the source game, for Cube engine maps. May be
+                            repeated.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --max-chars <n>           The most characters of result to print; longer lists are cut and marked
+                            as truncated. Default: 24000.
+  --verbose                 Print the technical details of a failure on standard error.

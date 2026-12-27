@@ -80,7 +80,8 @@ public sealed record LegacyConvertOptions
 /// </summary>
 public static class LegacyMeshSupport
 {
-    private static int s_registered;
+    private static readonly object RegisterGate = new();
+    private static volatile bool s_registered;
 
     /// <summary>The legacy extensions, lower case with the dot.</summary>
     public static ImmutableArray<string> Extensions { get; } = [".v3d", ".vcm", ".rfm", ".rfc", ".xff"];
@@ -136,12 +137,18 @@ public static class LegacyMeshSupport
     /// <summary>Registers every legacy format with <see cref="LegacyMeshFormats"/> (once; later calls do nothing).</summary>
     public static void EnsureRegistered()
     {
-        if (Interlocked.Exchange(ref s_registered, 1) == 1) return;
-        LegacyMeshFormats.Register(new ExporterV3dFormat());
-        LegacyMeshFormats.Register(new ExporterVcmFormat());
-        LegacyMeshFormats.Register(new RfmFormat());
-        LegacyMeshFormats.Register(new RfcFormat());
-        LegacyMeshFormats.Register(new XffMeshFormat());
+        if (s_registered) return;
+        // a thread that comes second waits: until all are registered it would take a mesh for no mesh at all
+        lock (RegisterGate)
+        {
+            if (s_registered) return;
+            LegacyMeshFormats.Register(new ExporterV3dFormat());
+            LegacyMeshFormats.Register(new ExporterVcmFormat());
+            LegacyMeshFormats.Register(new RfmFormat());
+            LegacyMeshFormats.Register(new RfcFormat());
+            LegacyMeshFormats.Register(new XffMeshFormat());
+            s_registered = true;
+        }
     }
 
     /// <summary>True when <paramref name="name"/> is a Red Faction for N-Gage scene's (<c>.xff</c>: a model or character opens here, a level in the Levels module).</summary>
@@ -150,6 +157,16 @@ public static class LegacyMeshSupport
     /// <summary>True when <paramref name="name"/> has one of the legacy extensions.</summary>
     public static bool IsLegacyName(string? name) =>
         !string.IsNullOrEmpty(name) && Extensions.Contains(Path.GetExtension(name).ToLowerInvariant());
+
+    /// <summary>
+    /// Which of a batch's meshes is converted first and keeps an output name they share: the lowest. Exporter files go
+    /// before the console meshes, so that a PS2 mesh whose exporter twin is chosen too is made once, from the twin.
+    /// </summary>
+    public static int BatchRank(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return name.EndsWith(".rfm", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".rfc", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+    }
 
     /// <summary>
     /// The legacy format the bytes hold, by content (an exporter layout behind an "RF3D"/"RFCM" header, or the
@@ -188,6 +205,16 @@ public static class LegacyMeshSupport
         return magic == Ps2Magic
             || (magic is V3dHeader.StaticSignature or V3dHeader.CharacterSignature && ExporterMeshReader.IsExporterLayout(data));
     }
+
+    /// <summary>
+    /// True when a file opens as a legacy mesh, read-only (<see cref="LegacyMeshSource"/>): by content, or by name when the
+    /// bytes are not a compiled mesh.
+    /// </summary>
+    public static bool IsLegacyMesh(ReadOnlySpan<byte> data, string name) =>
+        IsLegacyContent(data) || (IsLegacyName(name) && !IsCompiledMesh(data));
+
+    private static bool IsCompiledMesh(ReadOnlySpan<byte> data) =>
+        data.Length >= 4 && BinaryPrimitives.ReadUInt32LittleEndian(data) is V3dHeader.StaticSignature or V3dHeader.CharacterSignature;
 
     /// <summary>Reads a legacy mesh. Never throws for malformed input.</summary>
     public static bool TryRead(ReadOnlySpan<byte> data, string name, out LegacyMesh? mesh, out LegacyMeshError? error)

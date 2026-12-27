@@ -99,6 +99,15 @@ public sealed class CubeScriptTests
         Assert.Equal("a/b/c.cfg", CubeFiles.Normalize(@"a\./b//c.cfg"));
     }
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(@"a\b.jpg", "a/b.jpg")]
+    [InlineData("<dup:1><mix:a,b>./a.jpg", "a.jpg")]
+    [InlineData("x<a>y<b>z", "xyz")]
+    [InlineData("<a<b>c>d", "c>d")]
+    [InlineData("a>b<c>d<e", "a>bd<e")]
+    public void Command_prefixes_of_a_name_are_removed(string? name, string? expected) => Assert.Equal(expected, CubeFiles.StripCommands(name));
+
     [Fact]
     public void Loop_runs_its_body_as_written()
     {

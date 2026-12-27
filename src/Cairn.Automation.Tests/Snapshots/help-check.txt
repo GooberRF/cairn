@@ -1,0 +1,42 @@
+Usage: cairn-cli check <path> [options]
+
+Checks a file, every file of a folder, or a packfile or archive with the same rules as Cairn's
+Problems panel, and lists the findings, worst first. A packfile is checked as a whole; add
+--recursive to check its entries too, so one call checks a whole mod. Gives the SHA-256 of a single
+file. With --fail-on the exit code is 5 when a finding is that severe or worse.
+
+This command only reads.
+
+Arguments:
+  <path>                    A file, folder, packfile or archive.
+
+Options:
+  --entry <name>            Work on this entry of the packfile or archive at <path>.
+  --recursive               Also check sub-folders, and the entries of packfiles and archives.
+  --min-severity <info|warning|error>
+                            List only findings at least this severe. The counts still cover all of
+                            them. Default: info.
+  --codes <code,code>       Look only at these rule codes, separated by commas. May be repeated.
+  --fail-on <info|warning|error>
+                            End with exit code 5 when a finding is at least this severe.
+  --codepage <number>       The code page of animated textures (.atx) that are not UTF-8, such as
+                            1251. The one of this machine's regional settings when left out, as in
+                            Cairn's window.
+
+Where assets are looked up:
+  --game-dir <folder>       The Red Faction folder to use in place of the one in the settings.
+  --mod <name>              Look assets up as when the game is started with this mod: the packfiles
+                            in mods\<name> of the game folder count too, loaded last. Without it
+                            they do not count.
+  --search <folder>         A search folder; those given replace the settings' search folders. May
+                            be repeated.
+  --settings <file>         The settings file to read in place of the app's own. The game folder is
+                            then not looked for on this machine.
+  --install <folder>        An install folder of the source game, for Cube engine maps. May be
+                            repeated.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --max-chars <n>           The most characters of result to print; longer lists are cut and marked
+                            as truncated. Default: 24000.
+  --verbose                 Print the technical details of a failure on standard error.

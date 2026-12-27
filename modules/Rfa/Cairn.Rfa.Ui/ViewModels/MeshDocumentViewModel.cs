@@ -166,20 +166,7 @@ public sealed class MeshDocumentViewModel : DocumentViewModel<V3dFile>
         _legacy is { } legacy ? legacy.Bytes.AsSpan().SequenceEqual(bytes) : base.MatchesSaved(bytes);
 
     /// <summary>The Problems rows of a legacy mesh: why it could not be read, or what converting it approximates.</summary>
-    private IEnumerable<Diagnostic> LegacyDiagnostics()
-    {
-        if (_legacy is not { } l) yield break;
-        if (l.Mesh is null)
-        {
-            yield return new Diagnostic(LegacyMeshSource.UnreadableCode, DiagnosticSeverity.Error, $"{DisplayName} could not be read: {l.Error}",
-                "Cairn reads the exporter meshes (.v3d, .vcm), Red Faction's PlayStation 2 meshes and Red Faction II's meshes (.rfm, .rfc). Damaged files and Red Faction II's early prototype meshes cannot be converted, and the tab cannot be saved: there is no mesh to write.",
-                DiagnosticLocation.Document);
-            yield break;
-        }
-        foreach (string note in l.Mesh.Notes)
-            yield return new Diagnostic(LegacyMeshSource.NoteCode, DiagnosticSeverity.Info, note,
-                "Converting the mesh does this; the converted file is what the game would load.", DiagnosticLocation.Document);
-    }
+    private IEnumerable<Diagnostic> LegacyDiagnostics() => _legacy?.Diagnostics(DisplayName) ?? [];
 
     public override bool HasTransport => HasSkeleton;
 
@@ -824,12 +811,8 @@ public sealed class MeshDocumentViewModel : DocumentViewModel<V3dFile>
         }, TaskScheduler.Default);
     }
 
-    /// <summary>The mesh's problems. A Red Faction II character's texture count is left out: converting it makes the atlas, and its note says so.</summary>
-    private IEnumerable<Diagnostic> Lint(V3dFile mesh, MeshLintContext context)
-    {
-        bool atlased = _legacy?.Mesh is { IsRedFactionII: true, Description.Kind: V3dKind.Character };
-        return [.. MeshLinter.Analyze(mesh, context).Where(d => !atlased || d.Code != MeshRules.TooManyTextures)];
-    }
+    /// <summary>The mesh's problems.</summary>
+    private IEnumerable<Diagnostic> Lint(V3dFile mesh, MeshLintContext context) => _legacy?.Lint(mesh, context) ?? MeshLinter.Analyze(mesh, context);
 
     /// <summary>The name the linter checks: a legacy mesh is checked as the .v3m/.v3c converting it makes.</summary>
     private string LintName => _legacy is null ? DisplayName : Path.ChangeExtension(DisplayName, Extension);
