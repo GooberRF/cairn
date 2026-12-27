@@ -104,7 +104,7 @@ public sealed class RfePreview : Grid, IDisposable
         Children.Add(_message);
         Loaded += (_, _) => _playback?.Play();
         Unloaded += (_, _) => _playback?.Pause();
-        var around = siblings is null ? RfeSurroundings.None : RfeSurroundings.For(shell, siblings);
+        var around = siblings is null ? RfeSurroundings.None : RfeEntrySurroundings.For(shell, siblings);
         Loading = LoadAsync(bytes, fileName, around, _cts.Token);
     }
 

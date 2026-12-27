@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Cairn.Workspace;
 
 /// <summary>
-/// Where the optional, machine-specific test data lives: the research corpus, a Red Faction install,
+/// Where the optional, machine-specific test data lives: the stock corpus and tables, a Red Faction install,
 /// Alpine Faction's golden retarget clips and REDUX's sample files. Shared by the App's
 /// <c>--selftest</c> and the test project (linked there), so both find the same folders the same way.
 /// Nothing is hard-coded and nothing is guessed from neighbouring folders. Each location comes from an
@@ -21,8 +21,14 @@ namespace Cairn.Workspace;
 /// </summary>
 public static class LocalPaths
 {
-    /// <summary>Overrides the research folder (the corpus and <see cref="FileName"/> are read from it).</summary>
+    /// <summary>Overrides the research folder (<see cref="FileName"/> is read from it).</summary>
     public const string ResearchVariable = "CAIRN_RESEARCH";
+
+    /// <summary>A folder of the game's own meshes, clips and effects as loose files (<c>.v3m</c>, <c>.v3c</c>, <c>.rfa</c>, <c>.vfx</c>), only ever read.</summary>
+    public const string StockCorpusVariable = "CAIRN_STOCK_CORPUS";
+
+    /// <summary>A folder of the game's own <c>.tbl</c> files as loose files, only ever read.</summary>
+    public const string StockTablesVariable = "CAIRN_STOCK_TABLES";
 
     /// <summary>A Red Faction install (the folder holding the game's <c>.vpp</c> archives).</summary>
     public const string GameDirectoryVariable = "CAIRN_GAME_DIR";
@@ -83,10 +89,13 @@ public static class LocalPaths
         Environment.GetEnvironmentVariable(ResearchVariable) is { Length: > 0 } env ? Path.GetFullPath(env)
         : RepositoryRoot is null ? null : Path.Combine(RepositoryRoot, "research");
 
-    /// <summary>The stock corpus (<c>research/rfa_workbench/rf_decomp/meshes_anims</c>), or null when absent.</summary>
-    public static string? Corpus { get; } = ExistingDirectory(Research is null ? null : Path.Combine(Research, "rfa_workbench", "rf_decomp", "meshes_anims"));
-
     private static readonly Dictionary<string, string[]> FileValues = ReadFile();
+
+    /// <summary>The stock corpus (<c>CAIRN_STOCK_CORPUS</c> / <c>stockCorpus</c>), or null. Tests only read it.</summary>
+    public static string? Corpus { get; } = Resolve(StockCorpusVariable, "stockCorpus");
+
+    /// <summary>The stock tables (<c>CAIRN_STOCK_TABLES</c> / <c>stockTables</c>), or null. Tests only read them.</summary>
+    public static string? StockTables { get; } = Resolve(StockTablesVariable, "stockTables");
 
     /// <summary>A Red Faction install (<c>CAIRN_GAME_DIR</c> / <c>gameDirectory</c>), or null.</summary>
     public static string? GameDirectory { get; } = Resolve(GameDirectoryVariable, "gameDirectory");

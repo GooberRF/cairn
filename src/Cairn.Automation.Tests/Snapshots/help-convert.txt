@@ -1,0 +1,52 @@
+Usage: cairn-cli convert <path> --to <target> --out <folder> [options]
+
+Converts a file, or an entry of a packfile or archive, to another format and lists the files
+written, with notes on anything lost. See conversions for the targets and options. The source is
+never changed. With --entries or --filter it converts many files of a folder, packfile or archive
+into one folder and reports on each; files without the target are skipped. If one fails nothing is
+written, unless --keep-going is given; the exit code is 1 either way, or 4 when only reading or
+writing files failed.
+
+This command writes files.
+
+Arguments:
+  <path>                    The file to convert, the packfile or archive that holds it, or a folder.
+
+Options:
+  --entry <name>            Convert this entry of the packfile or archive at <path>.
+  --entries <name>          A file or entry to convert; repeat it for more. Give this or --filter.
+                            May be repeated.
+  --filter <pattern>        Convert the files or entries that match, as in list; * takes all of
+                            them.
+  --recursive               With --entries or --filter on a folder: also take sub-folders, and the
+                            entries of packfiles and archives.
+  --to <target>             The target, as conversions names it. Required.
+  --out <folder>            The folder to write to, made when it does not exist; for a conversion
+                            that makes one file, also the file. Inside the game's folder only under
+                            user_maps. Required.
+  --options <json>          The conversion's options, as a JSON object. Those left out keep their
+                            defaults.
+  --keep-going              With --entries or --filter: write the files that convert even when
+                            others fail.
+  --overwrite               Replace files that exist. Without it, nothing is written when one does.
+  --dry-run                 Report what would be written, and write nothing.
+  --max-output-bytes <n>    The most bytes to write in all. A larger output is refused before
+                            anything is written. Default: 1073741824.
+
+Where assets are looked up:
+  --game-dir <folder>       The Red Faction folder to use in place of the one in the settings.
+  --mod <name>              Look assets up as when the game is started with this mod: the packfiles
+                            in mods\<name> of the game folder count too, loaded last. Without it
+                            they do not count.
+  --search <folder>         A search folder; those given replace the settings' search folders. May
+                            be repeated.
+  --settings <file>         The settings file to read in place of the app's own. The game folder is
+                            then not looked for on this machine.
+  --install <folder>        An install folder of the source game, for Cube engine maps. May be
+                            repeated.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --max-chars <n>           The most characters of result to print; longer lists are cut and marked
+                            as truncated. Default: 24000.
+  --verbose                 Print the technical details of a failure on standard error.

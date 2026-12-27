@@ -224,7 +224,7 @@ public sealed class RfaPreview : Grid, IDisposable
             return;
         }
         StopWaiting();
-        var pick = ClipDocumentViewModel.PickPreviewMesh(snapshot, library.Usage, FileName, clip.BoneCount, null, RfaModule.Workspace?.LastPreviewMeshFor(clip.BoneCount));
+        var pick = PreviewMeshPick.FromLibrary(snapshot, library.Usage, FileName, clip.BoneCount, null, RfaModule.Workspace?.LastPreviewMeshFor(clip.BoneCount));
         if (pick is null) { NoMesh(host, clip); return; }
         host.Scene.SetNotice($"Loading {pick.Name}…");
         var ct = _cts.Token;
@@ -318,10 +318,10 @@ public sealed class RfaPreview : Grid, IDisposable
 
         async Task FindAsync()
         {
-            ViewModels.Rf2PreviewMeshes.Pick? pick;
+            Rf2PreviewMeshes.Pick? pick;
             using (BusyTracker.Begin("Red Faction II preview mesh in " + siblings.Label))
             {
-                try { pick = await Task.Run(() => ViewModels.Rf2PreviewMeshes.Find(clip, FileName, siblings, null, under, ct), ct); }
+                try { pick = await Task.Run(() => Rf2PreviewMeshes.Find(clip, FileName, siblings.ForMesh(), null, under, ct), ct); }
                 catch (OperationCanceledException) { _meshLoaded.TrySetResult(); return; }
             }
             if (_disposed || !ReferenceEquals(host, _host)) { _meshLoaded.TrySetResult(); return; }

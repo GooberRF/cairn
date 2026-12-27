@@ -372,6 +372,37 @@ public class ObjMeshTests(ITestOutputHelper output)
         Assert.Equal(result.SideFiles(objPath).Order(), Directory.GetFiles(temp.File("out")).Where(f => !f.EndsWith(".obj", StringComparison.Ordinal)).Order());
     }
 
+    [Theory]
+    [InlineData("box.mtl", "beside.tga")]
+    [InlineData("sub/box.mtl", "below.tga")]
+    [InlineData("<in>/sub/box.mtl", "below.tga")]
+    [InlineData("../elsewhere/only.mtl", null)]
+    [InlineData("<elsewhere>/only.mtl", null)]
+    [InlineData("../elsewhere/box.mtl", "beside.tga")] // an author's own path: the file of that name beside the .obj
+    [InlineData("<elsewhere>/box.mtl", "beside.tga")]
+    [InlineData("Q:box.mtl", "beside.tga")]
+    public void An_obj_file_takes_its_materials_from_its_own_folder_only(string library, string? texture)
+    {
+        using var temp = new TempFolder();
+        foreach (var (path, image) in new[] { ("in/box.mtl", "beside"), ("in/sub/box.mtl", "below"), ("elsewhere/box.mtl", "outside"), ("elsewhere/only.mtl", "outside") })
+            temp.Write(path, Lf("newmtl wall", $"map_Kd {image}.tga"));
+        string named = library.Replace("<in>", temp.File("in"), StringComparison.Ordinal).Replace("<elsewhere>", temp.File("elsewhere"), StringComparison.Ordinal);
+        string obj = temp.Write("in/box.obj", Lf($"mtllib {named}", "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl wall", "f 1 2 3"));
+
+        var source = ObjMeshImport.ReadFile(obj);
+        Assert.Equal(texture is null ? [] : [texture], source.Materials.Materials.Select(m => m.DiffuseMap?.Path));
+        Assert.Equal(texture is null ? [named] : [], source.MissingLibraries);
+    }
+
+    [Fact]
+    public void A_material_library_is_asked_for_by_its_bare_name()
+    {
+        var asked = new List<string>();
+        byte[] obj = System.Text.Encoding.ASCII.GetBytes(Lf("mtllib Q:a.mtl", "mtllib ../b.mtl", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3"));
+        ObjMeshImport.Read(obj, "x.obj", n => { asked.Add(n); return null; });
+        Assert.Equal(["a.mtl", "b.mtl"], asked);
+    }
+
     // ── files from other tools ──────────────────────────────────────────────
 
     private static string Lf(params string[] lines) => string.Join("\n", lines) + "\n";
@@ -652,6 +683,24 @@ public class ObjMeshTests(ITestOutputHelper output)
         Assert.False(back.HasErrors, string.Join("; ", back.Issues));
         Assert.Null(CompareOrdered(Triangles(figure, null), Triangles(back.Mesh!, null, partition: false)));
         Assert.Equal(Skeleton.FromFile(figure).Names.ToArray(), Skeleton.FromFile(back.Mesh!).Names.ToArray());
+    }
+
+    [Theory]
+    [InlineData(V3dKind.StaticMesh)]
+    [InlineData(V3dKind.Character)]
+    public void A_prop_point_on_a_bone_is_left_out_of_a_mesh_without_bones(V3dKind kind)
+    {
+        var figure = V3dReader.ReadFile(Path.Combine(TestPaths.Samples!, "sample_figure.v3c"));
+        Assert.Contains(figure.Submeshes.First().Lods[0].PropPoints, p => p.ParentIndex >= 0);
+        var (obj, mtl, _) = ThroughText(ObjMeshExport.Export(figure, new ObjMeshExportOptions { Lod = null, SourceName = "sample_figure.v3c" }));
+        var bare = ObjMeshImport.Import(obj, mtl, new ObjMeshImportOptions { Kind = kind });
+        Assert.Empty(bare.Mesh!.Submeshes.First().Lods[0].PropPoints);
+        Assert.Contains(bare.Issues, i => i is { Code: "MI026", Severity: MeshImportSeverity.Warning } && i.Message.Contains("'hand_grip'", StringComparison.Ordinal));
+        Assert.DoesNotContain(MeshLinter.Analyze(bare.Mesh), d => d.Severity == DiagnosticSeverity.Error);
+        // with the skeleton they come back
+        var kept = ObjMeshImport.Import(obj, mtl, new ObjMeshImportOptions { KeepSkeletonFrom = figure });
+        Assert.Equal(figure.Submeshes.First().Lods[0].PropPoints.ToArray(), kept.Mesh!.Submeshes.First().Lods[0].PropPoints.ToArray());
+        Assert.DoesNotContain(kept.Issues, i => i.Message.Contains("hand_grip", StringComparison.Ordinal));
     }
 
     // ── stock meshes (bounded) ──────────────────────────────────────────────

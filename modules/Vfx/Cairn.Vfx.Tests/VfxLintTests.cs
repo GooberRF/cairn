@@ -15,8 +15,7 @@ public sealed class VfxLintTests(ITestOutputHelper output)
             ? Directory.GetFiles(dir, "*.vfx").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray()
             : null;
 
-    private static string? TablesFolder() =>
-        LocalPaths.Research is { } r && Path.Combine(r, "rfa_workbench", "rf_decomp", "tables") is var d && Directory.Exists(d) ? d : null;
+    private static string? TablesFolder() => LocalPaths.StockTables;
 
     [Fact]
     public void StockFilesLintWithoutErrorsAtCurrentVersion()

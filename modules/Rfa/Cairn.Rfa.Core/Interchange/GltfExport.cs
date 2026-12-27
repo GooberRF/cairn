@@ -72,7 +72,27 @@ public sealed record GltfExportResult(
     ImmutableArray<string> Warnings,
     ImmutableArray<string> MissingTextures,
     ImmutableArray<string> MorphOmittedClips,
-    int BakedRotationTracks);
+    int BakedRotationTracks)
+{
+    /// <summary>The same as lines to show, each thing said once; a warning is something to check. Numbers are in the current culture.</summary>
+    public IReadOnlyList<(string Text, bool IsWarning)> Notes()
+    {
+        var notes = new List<(string, bool)>();
+        if (BakedRotationTracks > 0)
+            notes.Add(($"{BakedRotationTracks.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)} rotation track{(BakedRotationTracks == 1 ? "" : "s")} with eases gained samples every frame inside eased segments (glTF has no eases).", false));
+        if (MorphOmittedClips.Length > 0)
+            notes.Add(($"Morph (vertex) animation left out of {string.Join(", ", MorphOmittedClips)}: glTF morph targets cannot carry it faithfully.", true));
+        if (MissingTextures.Length > 0)
+            notes.Add(($"Textures not found or not decodable (their materials have no image): {string.Join(", ", MissingTextures)}", true));
+        foreach (string w in Warnings)
+        {
+            if (MissingTextures.Any(t => w.Contains(t, StringComparison.OrdinalIgnoreCase))) continue;
+            if (MorphOmittedClips.Any(c => w.Contains(c, StringComparison.OrdinalIgnoreCase) && w.Contains("morph", StringComparison.OrdinalIgnoreCase))) continue;
+            notes.Add((w, true));
+        }
+        return notes;
+    }
+}
 
 /// <summary>
 /// <see cref="V3dFile"/> + any number of clips -> glTF 2.0 in REDUX's conventions (see

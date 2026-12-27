@@ -1,14 +1,17 @@
+using Cairn.Assets;
 using Cairn.Formats;
 using Cairn.Formats.XForge;
 using Cairn.Lvl.Conversion;
 using Cairn.Lvl.Model;
-using Cairn.Lvl.Reading;
 
-namespace Cairn.Lvl.Ui.Preview;
+namespace Cairn.Lvl.Reading;
 
 /// <summary>A level or group file read for the module: the model, its name and the bytes it was read from.</summary>
 public sealed class LvlSource
 {
+    /// <summary>Levels run to hundreds of megabytes (the largest known is 337 MB), well above the usual document limit.</summary>
+    public const long MaxBytes = 1L << 30;
+
     private LvlSource(string name, byte[] bytes, RfLevel? level, RfGroupFile? groupFile)
     {
         Name = name;
@@ -57,6 +60,9 @@ public sealed class LvlSource
     /// <summary>True when <paramref name="data"/> is a Red Faction for N-Gage scene of kind level (cheap enough for a content claim; never throws).</summary>
     public static bool IsXffLevel(ReadOnlySpan<byte> data, string name) => XffClassifier.TryClassify(data, name) is XffKind.Level;
 
+    /// <summary>True when a level (<c>.rfl</c>) that starts with <paramref name="head"/> is a Red Faction II level.</summary>
+    public static bool LooksRf2(ReadOnlySpan<byte> head) => head.Length >= 8 && BitConverter.ToInt32(head[4..]) == RflLevelReader.Rf2Version;
+
     /// <summary>
     /// Reads a level (.rfl), group file (.rfg) or Red Faction for N-Gage level (.xff) by its extension (anything else is
     /// read as a level). Any thread; the largest levels take seconds, so callers run it on a worker.
@@ -72,6 +78,21 @@ public sealed class LvlSource
         if (IsGroupName(name)) return new LvlSource(name, bytes, null, RfgReader.Read(bytes, name));
         if (IsXffName(name)) return new LvlSource(name, bytes, XffLevelReader.Read(bytes, name, xff), null);
         return new LvlSource(name, bytes, RflLevelReader.Read(bytes, name), null);
+    }
+
+    /// <summary>Reads files beside a level (<see cref="XffLevelReadOptions.ReadFile"/>) through <paramref name="resolver"/>; null without one. Any thread.</summary>
+    public static Func<string, byte[]?>? FilesBeside(AssetResolver? resolver)
+    {
+        if (resolver is null) return null;
+        return name =>
+        {
+            try
+            {
+                return resolver.Resolve(name) is { } location && Path.GetFileName(location.ResolvedName).Equals(Path.GetFileName(name), StringComparison.OrdinalIgnoreCase)
+                    ? location.ReadAllBytes() : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+        };
     }
 
     /// <summary>A source over a model already in memory (self-tests).</summary>

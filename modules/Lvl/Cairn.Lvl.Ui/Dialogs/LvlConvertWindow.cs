@@ -188,7 +188,7 @@ public sealed partial class LvlConvertWindow : Window
         if (_rfgAvailable)
             targets.Add((LvlConvertTarget.Rfg, "Group file (.rfg)", _meshes
                 ? "Brushes (and a glTF's objects) as an editor group file, for Alpine Faction's level editor"
-                : _cube ? "The map as air, solid and detail brushes with its lights, items and spawn points, as an editor group file for Alpine Faction's level editor"
+                : _cube ? LvlConvertJobs.Targets(_names[0])[0].Description
                 : "The level's brushes and objects as an editor group file, for Alpine Faction's level editor"));
         foreach (var (target, text, tip) in targets)
         {
@@ -383,11 +383,7 @@ public sealed partial class LvlConvertWindow : Window
         var o = _options with { Target = target };
         // a new target starts at its own default geometry (compiled for meshes, brushes for group files)
         if (targetChanged) o = o with { Geometry = LvlGeometryChoice.Default };
-        else
-        {
-            var chosen = _compiled.IsChecked == true ? LvlGeometryChoice.Compiled : LvlGeometryChoice.Brushes;
-            o = o with { Geometry = chosen == (o with { Geometry = LvlGeometryChoice.Default }).ResolvedGeometry ? LvlGeometryChoice.Default : chosen };
-        }
+        else o = o.WithGeometry(_compiled.IsChecked == true ? LvlGeometryChoice.Compiled : LvlGeometryChoice.Brushes);
         o = o with { IncludeMovers = _movers.IsChecked == true };
         foreach (var (c, box) in _faces) o = o.WithFaceClass(c, box.IsChecked == true);
         var kinds = LvlObjectKinds.None;

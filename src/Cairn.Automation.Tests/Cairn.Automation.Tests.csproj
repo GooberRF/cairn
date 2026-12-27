@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Cairn.Automation.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Text.Json.Nodes" />
+    <Using Include="Cairn.Automation.Catalog" />
+    <Using Include="Cairn.Automation.Conversions" />
+    <Using Include="Cairn.Automation.Findings" />
+    <Using Include="Cairn.Automation.Handlers" />
+    <Using Include="Cairn.Automation.Sessions" />
+    <Using Include="Cairn.Workspace" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cairn.Automation\Cairn.Automation.csproj" />
+    <ProjectReference Include="..\Cairn.Cli\Cairn.Cli.csproj" />
+    <!-- The tests compare the program with the Core projects called directly. -->
+    <ProjectReference Include="..\..\modules\Vpp\Cairn.Vpp.Core\Cairn.Vpp.Core.csproj" />
+    <!-- Its writers make the synthetic levels and maps. -->
+    <ProjectReference Include="..\..\modules\Lvl\Cairn.Lvl.Tests\Cairn.Lvl.Tests.csproj" />
+    <!-- Their test cases are what the repairs of tables and animated textures are tried on. -->
+    <ProjectReference Include="..\..\modules\Tbl\Cairn.Tbl.Tests\Cairn.Tbl.Tests.csproj" />
+    <ProjectReference Include="..\..\modules\Atx\Cairn.Atx.Tests\Cairn.Atx.Tests.csproj" />
+    <!-- What the app offers is compared with what the program offers (WindowConversionsTests). A module added later is taken by itself. -->
+    <ProjectReference Include="..\..\modules\*\*.Ui\*.Ui.csproj" />
+  </ItemGroup>
+
+</Project>

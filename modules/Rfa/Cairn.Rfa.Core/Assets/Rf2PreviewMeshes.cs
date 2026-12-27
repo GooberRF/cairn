@@ -4,7 +4,7 @@ using Cairn.Rfa.Formats.Legacy;
 using Cairn.Rfa.Formats.Rfa;
 using Cairn.Rfa.Formats.V3d;
 
-namespace Cairn.Rfa.Ui.ViewModels;
+namespace Cairn.Rfa.Assets;
 
 /// <summary>
 /// The Red Faction II character a Red Faction II clip plays on: the best of the <c>.rfc</c> meshes beside the clip (the
@@ -12,13 +12,13 @@ namespace Cairn.Rfa.Ui.ViewModels;
 /// <see cref="Rf2AnimationConverter.RankMeshes"/>, converted on the fly with its textures from the <c>.peg</c> packs beside
 /// it. Everything here runs off the UI thread.
 /// </summary>
-internal static class Rf2PreviewMeshes
+public static class Rf2PreviewMeshes
 {
     /// <summary>A character to preview a clip on: the converted mesh, its name, the resolver of its textures and its fit.</summary>
     public sealed record Pick(string Name, V3dFile Mesh, AssetResolver? Textures, double JointOffset);
 
     /// <summary>One <c>.rfc</c> that may play a clip: its name, its skeleton, and how to read it whole and its neighbours.</summary>
-    private sealed record Candidate(string Name, IReadOnlyList<V3dBone> Bones, Func<byte[]?> Read, IAssetSiblings? Siblings);
+    private sealed record Candidate(string Name, IReadOnlyList<V3dBone> Bones, Func<byte[]?> Read, MeshSiblings? Siblings);
 
     /// <summary>The groups of an install that hold characters, read once per install (their skeletons only).</summary>
     private static readonly ConcurrentDictionary<string, Lazy<IReadOnlyList<Candidate>>> s_installs = new(StringComparer.OrdinalIgnoreCase);
@@ -38,16 +38,17 @@ internal static class Rf2PreviewMeshes
     /// <param name="clipName">Its file name (ranking by name).</param>
     /// <param name="siblings">The files beside the clip, or null.</param>
     /// <param name="install">The Red Faction II game folder the clip comes from, or null.</param>
-    /// <param name="under">The shell's resolver, under the mesh's own textures.</param>
+    /// <param name="under">The usual resolver, under the mesh's own textures.</param>
     /// <param name="ct">Cancels the search.</param>
     /// <param name="only">Only this character (the <c>--preview</c> diagnostic option), or null for the best.</param>
     /// <param name="known">
     /// The skeletons of the characters in <paramref name="siblings"/> when already known (the clip's packfile, read by the
     /// library's packfile group), so they are not read again; null to read them from the siblings.
     /// </param>
-    public static Pick? Find(RfaClip clip, string clipName, IAssetSiblings? siblings, string? install, AssetResolver? under, CancellationToken ct, string? only = null,
+    public static Pick? Find(RfaClip clip, string clipName, MeshSiblings? siblings, string? install, AssetResolver? under, CancellationToken ct, string? only = null,
         IReadOnlyList<(string Name, IReadOnlyList<V3dBone> Bones)>? known = null)
     {
+        ArgumentNullException.ThrowIfNull(clip);
         var near = siblings is null ? []
             : known is not null ? [.. known.Select(k => new Candidate(k.Name, k.Bones, () => siblings.Read(k.Name), siblings))]
             : FromSiblings(siblings, ct);
@@ -93,7 +94,7 @@ internal static class Rf2PreviewMeshes
             try
             {
                 var compiled = LegacyMeshSupport.ReadCompiled(bytes, name).Compiled;
-                return new Pick(name, compiled, LegacyMeshTextures.PreviewResolver(bytes, name, candidate.Siblings, under), offset);
+                return new Pick(name, compiled, LegacyMeshResolvers.PreviewResolver(bytes, name, candidate.Siblings, under), offset);
             }
             catch (AssetFormatException)
             {
@@ -103,7 +104,8 @@ internal static class Rf2PreviewMeshes
         return null;
     }
 
-    private static List<Candidate> FromSiblings(IAssetSiblings siblings, CancellationToken ct)
+    /// <summary>The characters among some files, by their skeletons.</summary>
+    private static List<Candidate> FromSiblings(MeshSiblings siblings, CancellationToken ct)
     {
         var list = new List<Candidate>();
         foreach (string name in siblings.Names.Where(n => n.EndsWith(".rfc", StringComparison.OrdinalIgnoreCase)))
@@ -128,17 +130,7 @@ internal static class Rf2PreviewMeshes
             string toc = Path.Combine(media, group + Rf2TocGroup.Extension);
             try
             {
-                if (!File.Exists(toc)) continue;
-                var siblings = new GroupSiblings(toc, Rf2TocGroup.Open(toc));
-                foreach (string name in siblings.Names.Where(n => n.EndsWith(".rfc", StringComparison.OrdinalIgnoreCase)))
-                {
-                    var head = siblings.Read(name, HeadBytes);
-                    if (head is null) continue;
-                    var bones = LegacyMeshSupport.Rf2Skeleton(head);
-                    // a skeleton longer than the head: read it whole
-                    if (bones is null && head.Length == HeadBytes && siblings.Read(name) is { } whole) bones = LegacyMeshSupport.Rf2Skeleton(whole);
-                    if (bones is { } b) list.Add(new Candidate(name, b, () => siblings.Read(name), siblings));
-                }
+                if (File.Exists(toc)) list.AddRange(FromSiblings(OfGroup(toc, Rf2TocGroup.Open(toc)), CancellationToken.None));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AssetFormatException)
             {
@@ -149,36 +141,20 @@ internal static class Rf2PreviewMeshes
     }
 
     /// <summary>The files of a Red Faction II packfile group, by name: a packed group's from its <c>.packfile</c>, a loose one's from disk.</summary>
-    private sealed class GroupSiblings : IAssetSiblings
+    private static MeshSiblings OfGroup(string toc, Rf2TocGroup group)
     {
-        private readonly string _toc;
-        private readonly string? _packfile;
-        private readonly Dictionary<string, Rf2TocEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
+        string? packfile = group.FindPackfile(toc);
+        var entries = new Dictionary<string, Rf2TocEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in group.Entries) entries.TryAdd(e.Name, e);
+        IReadOnlyList<string> names = [.. entries.Keys];
 
-        public GroupSiblings(string toc, Rf2TocGroup group)
+        // the first bytes of the file (all of a shorter one), or null
+        byte[]? Read(string name, int limit)
         {
-            _toc = toc;
-            _packfile = group.FindPackfile(toc);
-            foreach (var e in group.Entries) _entries.TryAdd(e.Name, e);
-            Label = Path.GetFileName(toc);
-            Names = [.. _entries.Keys];
-        }
-
-        public string Label { get; }
-
-        public IReadOnlyList<string> Names { get; }
-
-        public bool Contains(string name) => !string.IsNullOrEmpty(name) && _entries.ContainsKey(Path.GetFileName(name));
-
-        public byte[]? Read(string name) => Read(name, int.MaxValue);
-
-        /// <summary>The first <paramref name="limit"/> bytes of the file (all of a shorter one), or null.</summary>
-        public byte[]? Read(string name, int limit)
-        {
-            if (string.IsNullOrEmpty(name) || !_entries.TryGetValue(Path.GetFileName(name), out var e)) return null;
+            if (string.IsNullOrEmpty(name) || !entries.TryGetValue(Path.GetFileName(name), out var e)) return null;
             try
             {
-                string? path = e.StoredPath is null ? _packfile : Rf2TocGroup.LooseFilePath(_toc, e);
+                string? path = e.StoredPath is null ? packfile : Rf2TocGroup.LooseFilePath(toc, e);
                 if (path is null) return null;
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 if (e.StoredPath is null) stream.Position = e.Offset;
@@ -192,5 +168,7 @@ internal static class Rf2PreviewMeshes
                 return null;
             }
         }
+        return new MeshSiblings(Path.GetFileName(toc), () => names, name => !string.IsNullOrEmpty(name) && entries.ContainsKey(Path.GetFileName(name)),
+            name => Read(name, int.MaxValue), Read);
     }
 }

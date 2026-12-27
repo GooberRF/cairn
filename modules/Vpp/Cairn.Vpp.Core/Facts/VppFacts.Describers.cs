@@ -67,13 +67,8 @@ public static partial class VppFacts
         }
         if (info.Note is { Length: > 0 } note) sheet.Add("Note", note);
         // RF1's texture rule; it does not apply in an N-Gage archive, whose HUD and menu images are any size
-        if (ext is ".tga" or ".vbm" or ".pcx" && input.Context.Package?.Cfl is null && (!IsPowerOfTwo(info.Width) || !IsPowerOfTwo(info.Height)))
-        {
-            sheet.Warn("The dimensions are not powers of two, which RF's renderer expects for textures.");
-        }
+        if (input.Context.Package?.Cfl is null && TextureRules.SizeWarning(ext, info.Width, info.Height) is { } warning) sheet.Warn(warning);
     }
-
-    private static bool IsPowerOfTwo(int v) => v > 0 && (v & (v - 1)) == 0;
 
     private static void DescribePsd(VppFactInput input, VppFactSheetBuilder sheet)
     {

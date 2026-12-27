@@ -163,7 +163,7 @@ public sealed partial class LvlConvertWindow
             string s = box.Text.Trim();
             if (s.Length == 0 && optional) { Mark(false); set(null); return; }
             bool ok = (float.TryParse(s, NumberStyles.Float, CultureInfo.CurrentCulture, out float v) || float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v))
-                && (accepts?.Invoke(v) ?? (float.IsFinite(v) && v > 0 && v < 1e6f));
+                && (accepts?.Invoke(v) ?? LvlRf2Options.IsValidNumber(v));
             Mark(!ok);
             if (ok) set(v);
             else Update();

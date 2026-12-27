@@ -118,6 +118,25 @@ public class AssetLibraryTests
     }
 
     [Fact]
+    public async Task OfGameCopiesTheLibraryShowsTheOneTheGameUsesAlsoFromItsCache()
+    {
+        using var temp = new TempFolder();
+        string game = temp.SubDirectory("game");
+        string cache = temp.File("library-cache.json");
+        File.WriteAllBytes(Path.Combine(game, "meshes - Copy.vpp"), VppWriter.Build([("walk.rfa", Clip(4))]));
+        File.WriteAllBytes(Path.Combine(game, "motions.vpp"), VppWriter.Build([("walk.rfa", Clip(1)), ("run.rfa", Clip(1)), ("WALK.RFA", Clip(3))]));
+        for (int build = 0; build < 3; build++) // the first reads the packfiles, the others the cache
+        {
+            var library = new AssetLibrary(new AssetResolver(new AssetResolverOptions { GameDirectory = game }), cache);
+            var snapshot = await library.BuildAsync();
+            Assert.Equal(build > 0, snapshot.Stats.ArchivesFromCache > 0);
+            var copies = snapshot.CopiesOfClip("walk");
+            Assert.Equal([3, 1, 4], copies.Select(c => c.BoneCount));
+            Assert.Equal([false, true, true], copies.Select(c => c.IsShadowed));
+        }
+    }
+
+    [Fact]
     public async Task TheLibraryIndexesLooseFilesAndArchivesWithShadowing()
     {
         using var f = new Fixture();

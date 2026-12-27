@@ -1,0 +1,30 @@
+Usage: cairn-cli conversions <path> [options]
+
+Lists what a file can be converted to, whether each conversion loses anything, and its options with
+their defaults. Use a target with convert --to and the options with convert --options.
+
+This command only reads.
+
+Arguments:
+  <path>                    A file.
+
+Options:
+  --entry <name>            Work on this entry of the packfile or archive at <path>.
+
+Where assets are looked up:
+  --game-dir <folder>       The Red Faction folder to use in place of the one in the settings.
+  --mod <name>              Look assets up as when the game is started with this mod: the packfiles
+                            in mods\<name> of the game folder count too, loaded last. Without it
+                            they do not count.
+  --search <folder>         A search folder; those given replace the settings' search folders. May
+                            be repeated.
+  --settings <file>         The settings file to read in place of the app's own. The game folder is
+                            then not looked for on this machine.
+  --install <folder>        An install folder of the source game, for Cube engine maps. May be
+                            repeated.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --max-chars <n>           The most characters of result to print; longer lists are cut and marked
+                            as truncated. Default: 24000.
+  --verbose                 Print the technical details of a failure on standard error.

@@ -5,6 +5,21 @@
 Maps of the Cube engine games (Cube, AssaultCube, Cube 2: Sauerbraten and Tesseract) convert to group files for Alpine
 Faction's level editor, with their textures, lights, items, map models and teleporters. Meshes get two new checks with
 fixes, glTF export can write TGA textures, and a static mesh imported from glTF keeps its object's origin as its pivot.
+A command-line program, `cairn-cli`, does Cairn's file work for scripts and AI agents.
+
+**Suite**
+
+- Added **`cairn-cli.exe`**, a command-line program beside `Cairn.exe` for scripts and AI agents. It uses the same code as
+  the app: it lists, inspects and checks files, folders and packfiles, shows which copy of a file the game uses
+  (with `--mod <name>` also as when it is started with a mod), converts one file or many, extracts, edits tables and
+  animated textures, applies the repairs that need no choice, and builds packfiles, with text or JSON
+  output. It changes an existing file only when given the file's SHA-256 (or `--force`), keeps a copy of the original
+  first, and never writes in the game's folder outside `user_maps`. See
+  [Command line](USAGE.md#command-line-cairn-cli), the
+  [reference](REFERENCE.md#command-line-reference), and the [guide](ai/AGENT-GUIDE.md) and
+  [skill](ai/skills/rf-modding/SKILL.md) for AI agents.
+- Fixed **which copy of a file Cairn shows and checks** when the game's packfiles hold several: it is now the one the game
+  uses, the last loaded (before, the first by name). A packfile the game does not load no longer hides a stock file.
 
 **Meshes and animations**
 
@@ -20,6 +35,28 @@ fixes, glTF export can write TGA textures, and a static mesh imported from glTF 
   glTF now pivots on its object's origin, as it was in Blender, instead of on the model origin; an object left at the
   origin pivots on the centre of its bounding box, where RED usually puts it. The geometry stays where it was. An RF
   offset in the glTF (`rf_submesh_offset`, which Cairn and REDUX exports carry) is still kept as it is.
+- Changed **importing and converting OBJ files** (group files too): the material library (`.mtl`) is read only from the
+  OBJ's own folder and the folders below it. One the OBJ names elsewhere on the disk is looked for by its name beside
+  the OBJ.
+- Fixed **importing an OBJ that Cairn exported from a character** as a mesh without a skeleton: prop points that were on
+  bones are left out and named (MI026), where the mesh had a V3C006 error before.
+- Fixed **converting an OBJ to a group file** when its `.mtl` is missing: the report now says so (MI021), as the mesh
+  import does.
+- Fixed a small damaged glTF that could fill the memory by declaring large accessors with no data: it is refused.
+
+**Effects**
+
+- Fixed **exporting a damaged effect to glTF**: a face that names a vertex the mesh does not have is now refused with a
+  message, and a face with a huge material number no longer keeps the export busy for minutes.
+
+**Packfiles**
+
+- Fixed **entries that share a name**: **Rename**, **Replace**, **Remove**, **Convert images to DDS…** and saving a file
+  opened from the packfile now change the entry you selected, not another one of that name.
+- Fixed **converting several meshes, effects or levels** in a packfile that holds a name twice: the last copy is read, the
+  one the game uses.
+- Fixed **Red Faction II packfile groups** (`.toc_group`) whose group name leads outside their folder, as in a crafted
+  file: they are refused.
 
 **Levels and groups**
 

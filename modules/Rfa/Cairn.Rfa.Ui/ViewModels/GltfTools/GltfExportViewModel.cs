@@ -206,7 +206,7 @@ public sealed class GltfExportViewModel : ObservableObject
 
         _textureFormat = Enum.TryParse<GltfTextureFormat>(shell.Settings.Get<string>(TextureFormatSettingKey), out var format) ? format : GltfTextureFormat.Png;
         string folder = shell.DefaultOutputFolder(shell.Settings.Get<string>(FolderSettingKey));
-        _outputPath = Path.Combine(folder, GltfText.SafeFileName(baseName, "export") + ".gltf");
+        _outputPath = Path.Combine(folder, RfaConversions.SafeFileName(baseName, "export") + ".gltf");
 
         BrowseCommand = new RelayCommand(Browse, () => !_isExporting);
         ExportCommand = new RelayCommand(() => _ = ExportAsync(), () => CanExport);
@@ -745,18 +745,7 @@ public sealed class GltfExportViewModel : ObservableObject
             lines.Add(new GltfResultLine(options.WriteKeyExtras
                 ? "Key extras written: importing back here restores the clips exactly."
                 : "No key extras: importing back here converts the glTF keys."));
-        if (result.BakedRotationTracks > 0)
-            lines.Add(new GltfResultLine($"{GltfText.Count(result.BakedRotationTracks, "rotation track")} with eases gained samples every frame inside eased segments (glTF has no eases)."));
-        if (result.MorphOmittedClips.Length > 0)
-            lines.Add(new GltfResultLine($"Morph (vertex) animation left out of {string.Join(", ", result.MorphOmittedClips)}: glTF morph targets cannot carry it faithfully.", true));
-        if (result.MissingTextures.Length > 0)
-            lines.Add(new GltfResultLine($"Textures not found or not decodable (their materials have no image): {string.Join(", ", result.MissingTextures)}", true));
-        foreach (string w in result.Warnings)
-        {
-            if (result.MissingTextures.Any(t => w.Contains(t, StringComparison.OrdinalIgnoreCase))) continue;
-            if (result.MorphOmittedClips.Any(c => w.Contains(c, StringComparison.OrdinalIgnoreCase) && w.Contains("morph", StringComparison.OrdinalIgnoreCase))) continue;
-            lines.Add(new GltfResultLine(w, true));
-        }
+        lines.AddRange(result.Notes().Select(n => new GltfResultLine(n.Text, n.IsWarning)));
         return lines;
     }
 }

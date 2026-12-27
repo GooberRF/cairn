@@ -985,7 +985,7 @@ public sealed class GltfAnimationImportViewModel : ObservableObject
 
         var opened = new List<ClipDocumentViewModel>();
         foreach (var imported in clips)
-            opened.Add(Shell.OpenNewClip(imported.Clip, GltfText.SafeFileName(imported.Name, "imported"), mesh, target.MeshName, target.TextureFolder));
+            opened.Add(Shell.OpenNewClip(imported.Clip, RfaConversions.SafeFileName(imported.Name), mesh, target.MeshName, target.TextureFolder));
         ProgressText = $"Opened {GltfText.Count(opened.Count, "new clip")}.";
         IsImporting = false;
         _importCts = null;

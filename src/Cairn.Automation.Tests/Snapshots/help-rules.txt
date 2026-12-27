@@ -1,0 +1,15 @@
+Usage: cairn-cli rules [<code>] [options]
+
+Explains the rule codes that check reports: title, severity and what to do about each. Give a code,
+or the start of one (VPP) for a whole group; without one, all are listed.
+
+This command only reads.
+
+Arguments:
+  <code>                    A rule code, or the start of one.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --max-chars <n>           The most characters of result to print; longer lists are cut and marked
+                            as truncated. Default: 24000.
+  --verbose                 Print the technical details of a failure on standard error.

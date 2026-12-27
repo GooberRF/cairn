@@ -70,6 +70,12 @@ public static class VfxReader
     /// <summary>Upper bound on a frame count whose frames may occupy zero bytes (about 111 minutes at 15 fps).</summary>
     internal const int MaxFrames = 100_000;
 
+    /// <summary>The first four bytes of a file ("VSFX" as stored).</summary>
+    public const uint Signature = 0x58465356;
+
+    /// <summary>True when <paramref name="head"/> starts like an effect of any version.</summary>
+    public static bool IsEffect(ReadOnlySpan<byte> head) => head.Length >= 4 && BinaryPrimitives.ReadUInt32LittleEndian(head) == Signature;
+
     public static VfxFile Read(byte[] data, string name) => Read(data.AsSpan(), name);
 
     public static VfxFile Read(ReadOnlySpan<byte> data, string name)
@@ -117,7 +123,7 @@ public static class VfxReader
     internal static (int Version, int? Flags, int EndFrame, int? Unk1, int? SelsetObjects, int CameraFrames, VfxHeaderCounts Counts)
         ReadHeader(ref VfxSpan r)
     {
-        if (r.Remaining < 8 || r.U32("signature") != 0x58465356) throw r.Fail("not a VSFX file (bad signature)");
+        if (r.Remaining < 8 || r.U32("signature") != Signature) throw r.Fail("not a VSFX file (bad signature)");
         int v = r.I32("version");
         if (v < VfxVersion.Minimum) throw r.Fail($"version 0x{v:X} is older than 0x{VfxVersion.Minimum:X} and is not supported");
         int? flags = Gi(ref r, VfxVersion.HasHeaderFlags(v));

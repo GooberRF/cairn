@@ -29,8 +29,7 @@ public sealed partial class RfaWorkspace
     public ClipCreation.NewClipCommands NewClips => _newClips ??= new ClipCreation.NewClipCommands(this);
 
     /// <summary>True for a .gltf or .glb path.</summary>
-    public static bool IsGltf(string path) =>
-        path.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase);
+    public static bool IsGltf(string path) => Interchange.RfaConversions.IsGltf(path);
 
     /// <summary>
     /// Opens a clip made in memory as a new, unsaved tab (nothing is written until the user saves).

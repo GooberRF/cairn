@@ -90,27 +90,7 @@ public sealed partial class VppModule : IAssetPreviewProvider
     /// The PC game's frame rate for an animated texture of this name (its stock <c>.vbm</c>, through the game data), or
     /// null when the game data has none. Any thread.
     /// </summary>
-    internal int? FpsFor(string textureName)
-    {
-        try
-        {
-            if (Shell?.Assets.Resolver is not { } resolver) return null;
-            string stem = Path.GetFileNameWithoutExtension(textureName);
-            if (resolver.Resolve(stem + ".vbm") is not { } location || !location.ResolvedName.EndsWith(".vbm", StringComparison.OrdinalIgnoreCase)) return null;
-            byte[] head;
-            using (var stream = location.Open())
-            {
-                head = new byte[32];
-                if (stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false) < head.Length) return null;
-            }
-            var info = VbmCodec.ReadInfo(head, location.ResolvedName);
-            return info.FrameCount > 1 && info.Fps is > 0 and <= 120 ? info.Fps : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ImageDecodeException or AssetFormatException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
+    internal int? FpsFor(string textureName) => PegConvertOptions.FpsFor(Shell?.Assets.Resolver, textureName);
 
     // ---- converting a PlayStation 2 packfile's PEG entries -----------------------------------------------------
 

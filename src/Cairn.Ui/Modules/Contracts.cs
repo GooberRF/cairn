@@ -348,7 +348,15 @@ public interface IAssetConverter
 /// <param name="DisplayName">Menu text without an access key ("glTF (.gltf + .bin)").</param>
 /// <param name="ToolTip">What the conversion makes, and anything it asks first.</param>
 /// <param name="Lossy">True when the output cannot hold everything the source does (the menu adds "(lossy)").</param>
-public sealed record ConversionTarget(string Extension, string DisplayName, string ToolTip, bool Lossy);
+public sealed record ConversionTarget(string Extension, string DisplayName, string ToolTip, bool Lossy)
+{
+    /// <summary>The target a module's Core describes (the command-line program lists the same ones).</summary>
+    public static ConversionTarget From(Cairn.Formats.ConversionTargetInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return new(info.Extension, info.Title, info.Description, info.Lossy);
+    }
+}
 
 /// <summary>
 /// Optional: implemented by a document so the shell can hand its content to an <see cref="IAssetConverter"/>
@@ -636,6 +644,21 @@ public sealed record ArchiveBatchRequest(string ArchiveName, string? ArchiveFold
     /// are taken). Empty when the archive does not say.
     /// </summary>
     public IReadOnlyList<ArchiveBatchEntry> AllEntries { get; init; } = [];
+    /// <summary>True when of several entries with one name the archive's first is the one that is read (an archive that is only read); in a packfile the game uses the last.</summary>
+    public bool FirstEntryWins { get; init; }
+
+    /// <summary>Every entry by its name, ignoring case: of several with one name, the one that is used (<see cref="FirstEntryWins"/>).</summary>
+    public Dictionary<string, ArchiveBatchEntry> EntriesByName()
+    {
+        var byName = new Dictionary<string, ArchiveBatchEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in AllEntries)
+        {
+            if (FirstEntryWins) byName.TryAdd(entry.Name, entry);
+            else byName[entry.Name] = entry;
+        }
+        foreach (var entry in Entries) byName.TryAdd(entry.Name, entry);
+        return byName;
+    }
 }
 
 /// <summary>

@@ -54,8 +54,17 @@ public sealed class CubeFiles
     {
         if (name is null) return null;
         string n = name.Replace('\\', '/');
-        int lt;
-        while ((lt = n.IndexOf('<')) >= 0 && n.IndexOf('>', lt) is int gt and > 0) n = n.Remove(lt, gt - lt + 1);
+        if (n.Contains('<'))
+        {
+            var kept = new StringBuilder(n.Length);
+            int at = 0, lt;
+            while ((lt = n.IndexOf('<', at)) >= 0 && n.IndexOf('>', lt) is int gt and > 0)
+            {
+                kept.Append(n, at, lt - at);
+                at = gt + 1;
+            }
+            n = kept.Append(n, at, n.Length - at).ToString();
+        }
         if (n.StartsWith("./", StringComparison.Ordinal)) n = n[2..];
         return n;
     }

@@ -305,6 +305,14 @@ public sealed class VbmImportPlan
         return text.ToString().Trim();
     }
 
+    /// <summary>
+    /// The source name for a .vbm inside an archive. The entry name is sanitised the way anything written out of a
+    /// .vpp is, because the file names an import generates are derived from it.
+    /// </summary>
+    /// <param name="entryName">The entry name as the archive stores it.</param>
+    public static string SourceNameForEntry(string entryName) =>
+        Assets.VppExtraction.IsSafeEntryName(entryName) ? entryName : Sanitise(Path.GetFileName(entryName));
+
     // ── Timing ────────────────────────────────────────────────────────────────
 
     /// <summary>

@@ -1,0 +1,23 @@
+Usage: cairn-cli read <path> [options]
+
+Prints the text of a table (.tbl) or animated texture (.atx) with line numbers, its encoding, its
+newline style and its SHA-256. Read before write: write needs the SHA-256.
+
+This command only reads.
+
+Arguments:
+  <path>                    A .tbl or .atx file, or the packfile that holds it.
+
+Options:
+  --entry <name>            Work on this entry of the packfile or archive at <path>.
+  --start <n>               The first line to print. Default: 1.
+  --count <n>               The most lines to print; all when left out.
+  --codepage <number>       The code page of animated textures (.atx) that are not UTF-8, such as
+                            1251. The one of this machine's regional settings when left out, as in
+                            Cairn's window.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --max-chars <n>           The most characters of result to print; longer lists are cut and marked
+                            as truncated. Default: 24000.
+  --verbose                 Print the technical details of a failure on standard error.

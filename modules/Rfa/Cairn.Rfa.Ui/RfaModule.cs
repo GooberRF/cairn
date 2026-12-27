@@ -198,10 +198,6 @@ public sealed class RfaModule : ModuleBase, IAssetPreviewProvider, IArchiveBatch
         name.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".v3m", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".v3c", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The PC format a legacy mesh named <paramref name="name"/> converts to, by its name (the content decides in the end).</summary>
-    private static string LegacyOutputByName(string name) =>
-        name.EndsWith(".vcm", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".rfc", StringComparison.OrdinalIgnoreCase) ? ".v3c" : ".v3m";
-
     private static bool IsMeshName(string name) =>
         name.EndsWith(".v3m", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".v3c", StringComparison.OrdinalIgnoreCase);
 
@@ -224,85 +220,20 @@ public sealed class RfaModule : ModuleBase, IAssetPreviewProvider, IArchiveBatch
     }
 
     /// <inheritdoc/>
-    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName)
-    {
-        if (ViewModels.ObjTools.ObjCommands.IsObj(sourceName))
-        {
-            const string preflight = "with the import's pre-flight report first";
-            return
-            [
-                new(".v3m", "Static mesh (.v3m)", $"Build a static mesh from the OBJ's objects ({preflight}), then choose where to save it", false),
-                new(".v3c", "Character mesh (.v3c)", $"Build a character mesh on the skeleton of an open character ({preflight}); OBJ has no bones or weights", false),
-                new(".gltf", "glTF (.gltf + .bin)", $"Build the mesh from the OBJ ({preflight}), then export it as glTF with its textures as PNG files", false),
-                new(".glb", "glTF binary (.glb)", $"Build the mesh from the OBJ ({preflight}), then export it as one .glb file", false),
-            ];
-        }
-        if (RfaWorkspace.IsGltf(sourceName))
-            return [new(".obj", "Wavefront OBJ (.obj + .mtl)", "Build the glTF's mesh (the glTF mesh import with its pre-flight report), then write it as OBJ with a .mtl and PNG textures; a skeleton, weights and animations are not kept", true)];
-        // an N-Gage scene's targets depend on what it holds (a model, a character or a level): see the overload with the bytes
-        if (Formats.Legacy.LegacyMeshSupport.IsXffName(sourceName)) return [];
-        bool legacy = Formats.Legacy.LegacyMeshSupport.IsLegacyName(sourceName);
-        if (!legacy && !IsRfaName(sourceName)) return [];
-        bool clip = sourceName.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase);
-        string what = clip ? "the clip on its preview mesh" : "the mesh";
-        var targets = new List<ConversionTarget>();
-        if (legacy)
-        {
-            string ext = LegacyOutputByName(sourceName);
-            targets.Add(new(ext, ext == ".v3c" ? "Character mesh (.v3c)" : "Static mesh (.v3m)",
-                "Convert to the PC format the game loads, with a report of what was approximated: into its packfile, next to it or into a folder", true));
-        }
-        // Converting a legacy mesh approximates it, so its glTF is lossy too; an RFA clip or mesh round-trips.
-        targets.Add(new(".gltf", "glTF (.gltf + .bin)", $"Export {what} as glTF with its textures as PNG or TGA files (the export window)", legacy));
-        targets.Add(new(".glb", "glTF binary (.glb)", $"Export {what} as one .glb file with the textures inside (the export window)", legacy));
-        // One LOD in its static pose: other LODs, a skeleton and weights stay behind (Cairn's metadata lines keep the rest).
-        if (IsMeshName(sourceName))
-            targets.Add(new(".obj", "Wavefront OBJ (.obj + .mtl)", "Export one LOD of the mesh in its static pose as OBJ with a .mtl and PNG textures (the export window); Cairn's metadata lines keep render flags, LODs and prop points for importing back", true));
-        return targets;
-    }
+    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName) => [.. Interchange.RfaConversions.TargetsFor(sourceName).Select(ConversionTarget.From)];
 
     /// <inheritdoc/>
     /// <remarks>
     /// A Red Faction II clip (version 9, by its first bytes) also converts to a Red Faction clip; its glTF is lossy, as the
     /// clip's interpolation is inferred.
     /// </remarks>
-    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName, ReadOnlySpan<byte> head)
-    {
-        if (Formats.Legacy.LegacyMeshSupport.IsXffName(sourceName)) return XffTargets(sourceName, head);
-        var targets = TargetsFor(sourceName);
-        if (!IsClipName(sourceName) || !Formats.Legacy.Rf2AnimationConverter.IsRedFactionII(head)) return targets;
-        return
-        [
-            new(".rfa", "Red Faction clip (.rfa)", "Convert to the version 8 clip Red Faction plays, keeping every key, with a report of what was approximated; the window asks where to write it", true),
-            .. targets.Select(t => t.Extension is ".gltf" or ".glb" ? t with { Lossy = true } : t),
-        ];
-    }
+    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName, ReadOnlySpan<byte> head) =>
+        [.. Interchange.RfaConversions.TargetsFor(sourceName, head).Select(ConversionTarget.From)];
 
     /// <inheritdoc/>
     /// <remarks>An .xff is a model, a character or a level by its content, so the whole file is asked for.</remarks>
     public int HeadLengthFor(string sourceName) =>
         Formats.Legacy.LegacyMeshSupport.IsXffName(sourceName) ? ContentClaims.WholeFile : ContentClaims.DefaultHeadLength;
-
-    /// <summary>
-    /// An N-Gage scene's targets: a model to .v3m, a character to .v3c with its clip, both to glTF and OBJ; none for a level
-    /// (the Levels module's) or for bytes that are not a scene.
-    /// </summary>
-    private static IReadOnlyList<ConversionTarget> XffTargets(string sourceName, ReadOnlySpan<byte> head)
-    {
-        var kind = Cairn.Formats.XForge.XffClassifier.TryClassify(head, sourceName);
-        if (kind is not (Cairn.Formats.XForge.XffKind.Model or Cairn.Formats.XForge.XffKind.Character)) return [];
-        bool character = kind == Cairn.Formats.XForge.XffKind.Character;
-        string clip = Formats.Legacy.XffMeshConverter.ClipName(sourceName);
-        return
-        [
-            character
-                ? new(".v3c", "Character mesh (.v3c) and clip (.rfa)", $"Convert to the character mesh and its animation as one looping clip ({clip}) the PC game loads, with its textures and a report of what was approximated: into its packfile, next to it or into a folder", true)
-                : new(".v3m", "Static mesh (.v3m)", "Convert to the static mesh the PC game loads, with its textures and a report of what was approximated: into its packfile, next to it or into a folder", true),
-            new(".gltf", "glTF (.gltf + .bin)", "Export the converted mesh as glTF with its textures as PNG or TGA files (the export window)", true),
-            new(".glb", "glTF binary (.glb)", "Export the converted mesh as one .glb file with the textures inside (the export window)", true),
-            new(".obj", "Wavefront OBJ (.obj + .mtl)", "Export the converted mesh in its bind pose as OBJ with a .mtl and PNG textures (the export window)", true),
-        ];
-    }
 
     /// <summary>
     /// A tab through its own tools (the glTF export window, the legacy Convert window); a packfile entry's legacy mesh or

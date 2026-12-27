@@ -109,11 +109,7 @@ internal static class LvlMarkers
     };
 
     /// <summary>"Light", "Respawn point", "Alpine mesh": the object type in words.</summary>
-    public static string TypeTitle(RfObject o)
-    {
-        string name = LvlExtras.TypeName(o).Replace('_', ' ');
-        return name.Length == 0 ? "Object" : char.ToUpperInvariant(name[0]) + name[1..];
-    }
+    public static string TypeTitle(RfObject o) => LvlExtras.TypeTitle(o);
 
     private static string LightType(RfLight light) => light.Type switch
     {

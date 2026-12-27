@@ -1,0 +1,13 @@
+Usage: cairn-cli help [<command>] [options]
+
+Shows the commands, or one command's arguments. With --json, the whole catalog of commands and
+arguments as data. The help is never cut.
+
+This command only reads.
+
+Arguments:
+  <command>                 The command to explain.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --verbose                 Print the technical details of a failure on standard error.

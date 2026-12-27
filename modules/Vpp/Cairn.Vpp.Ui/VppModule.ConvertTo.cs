@@ -103,10 +103,8 @@ public sealed partial class VppModule : IAssetConverter
     /// <inheritdoc/>
     public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName)
     {
-        if (DdsConversion.IsConvertible(sourceName))
-            return [new(".dds", "DDS texture (.dds)", "Convert the image to DDS for Alpine Faction (compressed or not, with mipmaps): in the packfile or into a folder", true)];
-        if (Ps2Packfiles.IsPeg(sourceName))
-            return [new(".tga", "Texture files (.tga)", "Convert the PEG texture pack (PlayStation 2 or Red Faction II) to the .tga files the PC game loads (numbered frames plus an .atx for animated ones)", false)];
+        if (DdsConversion.IsConvertible(sourceName)) return [ConversionTarget.From(DdsConversion.Target)];
+        if (Ps2Packfiles.IsPeg(sourceName)) return [ConversionTarget.From(PegConvertOptions.Target)];
         return [];
     }
 
@@ -173,7 +171,7 @@ public sealed partial class VppModule : IAssetConverter
             string dds = DdsConversion.DdsNameFor(item.Name);
             return settings.Output == DdsOutputMode.Folder && settings.Folder is { } folder ? Path.Combine(folder, dds) : dds;
         }
-        var report = interactive ? await ConvertSelectedPegsAsync(doc, [item]) : await ConvertPegTexturesAsync(doc, AllTextures(doc, [item.Name]), showSkipped: false);
+        var report = interactive ? await ConvertSelectedPegsAsync(doc, [item]) : await ConvertPegTexturesAsync(doc, new Dialogs.PegConvertChoice([new PegEntryChoice(IndexOf(doc.Current, item))], Settings.Mpeg2BlackKey), showSkipped: false);
         return report?.AddedFiles.FirstOrDefault();
     }
 

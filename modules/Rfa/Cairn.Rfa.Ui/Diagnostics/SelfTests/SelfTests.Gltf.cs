@@ -20,7 +20,7 @@ internal static class GltfSelfTests
         string? path = FindStockFile("ult2_guard.v3c");
         if (path is null)
         {
-            ctx.Log("selftest gltf: skipped (stock ult2_guard.v3c not found; set CAIRN_RESEARCH)");
+            ctx.Log($"selftest gltf: skipped (stock ult2_guard.v3c not found; {LocalPaths.HowToSet(LocalPaths.StockCorpusVariable, "stockCorpus")})");
             return;
         }
         await ctx.SettleAsync();

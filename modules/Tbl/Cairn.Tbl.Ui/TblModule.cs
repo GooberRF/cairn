@@ -191,34 +191,14 @@ public sealed partial class TblModule : ModuleBase, IAssetPreviewProvider
     }
 
     // Per table name: the references the stock table of that name leaves unresolved (cleared on index rebuilds).
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string GameDirectory, IReadOnlySet<string> Names)> _stockMissing =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly Cairn.Tbl.Linting.TblStockReferences _stockMissing = new(TblSchemaSet.Default);
 
     /// <summary>
     /// The references the stock table named <paramref name="fileName"/> leaves unresolved under <paramref name="context"/>
     /// (the game tolerates those, so they are information), or null without a game folder or stock table. Any thread.
     /// </summary>
-    internal IReadOnlySet<string>? StockMissing(string fileName, string? gameDirectory, Cairn.Tbl.Linting.TblLintContext context)
-    {
-        if (string.IsNullOrWhiteSpace(gameDirectory) || (context.FileExists is null && context.Index is null)) return null;
-        if (_stockMissing.TryGetValue(fileName, out var cached) && string.Equals(cached.GameDirectory, gameDirectory, StringComparison.OrdinalIgnoreCase))
-            return cached.Names;
-        IReadOnlySet<string> names = new HashSet<string>();
-        try
-        {
-            if (Cairn.Tbl.Compare.TblCompare.FindStock(gameDirectory, fileName) is { } stock)
-            {
-                // The stock table as the game data sees it (not through a document's folder or packfile).
-                var stockContext = Shell?.Assets.Resolver is { } game && context.FileExists is not null
-                    ? context with { FileExists = Cairn.Tbl.Linting.TblLintContext.ForResolver(game).FileExists }
-                    : context;
-                names = Cairn.Tbl.Linting.TblLinter.UnresolvedNames(Cairn.Tbl.Model.TblDocument.Parse(stock.Text, Schemas.Find(fileName)), stockContext);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-        _stockMissing[fileName] = (gameDirectory, names);
-        return names;
-    }
+    internal IReadOnlySet<string>? StockMissing(string fileName, string? gameDirectory, Cairn.Tbl.Linting.TblLintContext context) =>
+        _stockMissing.Missing(fileName, gameDirectory, Shell?.Assets.Resolver, context);
 
     private void OnIndexChanged(object? sender, EventArgs e)
     {

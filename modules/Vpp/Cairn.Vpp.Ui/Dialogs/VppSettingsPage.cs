@@ -3,12 +3,15 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using Cairn.Formats.Imaging;
 using Cairn.Ui.Modules;
+using Cairn.Vpp.Ps2;
 
 namespace Cairn.Vpp.Ui.Dialogs;
 
 /// <summary>The packfile module's settings ("vpp." keys), read by documents when they need them.</summary>
 public sealed class VppSettings(Func<ModuleSettings?> store)
 {
+    private static readonly PegConvertOptions PegDefaults = new();
+
     /// <summary>Keep the previous packfile as name.vpp.bak when saving over it.</summary>
     public bool KeepBackup { get => store()?.Get("keepBackup", false) ?? false; set => store()?.Set("keepBackup", value); }
     /// <summary>Ask before removing entries (Remove is undoable either way).</summary>
@@ -16,13 +19,13 @@ public sealed class VppSettings(Func<ModuleSettings?> store)
     /// <summary>The folder work copies go in; empty = %LOCALAPPDATA%\Cairn\work.</summary>
     public string WorkFolderSetting { get => store()?.Get("workFolder", string.Empty) ?? string.Empty; set => store()?.Set("workFolder", value ?? string.Empty); }
     /// <summary>Decode the PS2 MPEG-2 compressed backgrounds of PEG texture packs (previews, conversion, PNG export).</summary>
-    public bool DecodeMpeg2 { get => store()?.Get("decodeMpeg2", true) ?? true; set => store()?.Set("decodeMpeg2", value); }
+    public bool DecodeMpeg2 { get => store()?.Get("decodeMpeg2", PegDefaults.DecodeMpeg2) ?? PegDefaults.DecodeMpeg2; set => store()?.Set("decodeMpeg2", value); }
     /// <summary>Treat black as transparent in decoded MPEG-2 backgrounds (32-bit .tga with alpha); off = opaque 24-bit.</summary>
-    public bool Mpeg2BlackTransparent { get => store()?.Get("mpeg2BlackTransparent", false) ?? false; set => store()?.Set("mpeg2BlackTransparent", value); }
+    public bool Mpeg2BlackTransparent { get => store()?.Get("mpeg2BlackTransparent", PegDefaults.BlackTransparent) ?? PegDefaults.BlackTransparent; set => store()?.Set("mpeg2BlackTransparent", value); }
     /// <summary>Pixels whose red, green and blue are all below this become transparent (0 to <see cref="PegBlackKey.MaxThreshold"/>).</summary>
     public int Mpeg2BlackThreshold
     {
-        get => Math.Clamp(store()?.Get("mpeg2BlackThreshold", PegBlackKey.GameThreshold) ?? PegBlackKey.GameThreshold, 0, PegBlackKey.MaxThreshold);
+        get => Math.Clamp(store()?.Get("mpeg2BlackThreshold", PegDefaults.BlackThreshold) ?? PegDefaults.BlackThreshold, 0, PegBlackKey.MaxThreshold);
         set => store()?.Set("mpeg2BlackThreshold", Math.Clamp(value, 0, PegBlackKey.MaxThreshold));
     }
     /// <summary>Play a sound as soon as it is selected in the entry list (the toolbar's autoplay toggle).</summary>
@@ -32,9 +35,9 @@ public sealed class VppSettings(Func<ModuleSettings?> store)
     /// <summary>The folder an extraction picker starts in: the last one used while it still exists, else <paramref name="fallback"/>.</summary>
     public string? ExtractFolderOr(string? fallback) => LastExtractFolder is { Length: > 0 } last && Directory.Exists(last) ? last : fallback;
     /// <summary>A half-transparent band up to twice the threshold.</summary>
-    public bool Mpeg2SoftEdge { get => store()?.Get("mpeg2SoftEdge", false) ?? false; set => store()?.Set("mpeg2SoftEdge", value); }
+    public bool Mpeg2SoftEdge { get => store()?.Get("mpeg2SoftEdge", PegDefaults.SoftEdge) ?? PegDefaults.SoftEdge; set => store()?.Set("mpeg2SoftEdge", value); }
     /// <summary>The key MPEG-2 backgrounds are decoded with (previews, conversion, PNG export), or null when black stays black.</summary>
-    public PegBlackKey? Mpeg2BlackKey => Mpeg2BlackTransparent ? new PegBlackKey(Mpeg2BlackThreshold, Mpeg2SoftEdge) : null;
+    public PegBlackKey? Mpeg2BlackKey => new PegConvertOptions { BlackTransparent = Mpeg2BlackTransparent, BlackThreshold = Mpeg2BlackThreshold, SoftEdge = Mpeg2SoftEdge }.BlackKey;
 
     /// <summary>
     /// The folder that holds one sub-folder of work copies per open packfile: Cairn's own folder, never the chosen

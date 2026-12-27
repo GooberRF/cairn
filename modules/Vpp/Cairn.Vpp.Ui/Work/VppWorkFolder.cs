@@ -30,6 +30,7 @@ public sealed class VppWorkFolder : IDisposable
     private readonly Dispatcher _dispatcher;
     private FileChangeWatcher? _watcher;
     private bool _disposed;
+    private VppPackage? _followed; // the snapshot the copies were last mapped to
 
     public VppWorkFolder(string root, Dispatcher dispatcher)
     {
@@ -98,17 +99,21 @@ public sealed class VppWorkFolder : IDisposable
         });
         var copy = new Copy(item.Name, path, source) { Baseline = Stamp(path) };
         _copies[path] = copy;
+        _followed ??= package;
         EnsureWatching();
         return path;
     }
 
     /// <summary>
     /// Maps every copy to its entry in <paramref name="package"/> (called on every snapshot change, so also after undo
-    /// and redo): by the entry's data source first, else by the name it had (a save gives every entry a new source).
+    /// and redo): by the entry's data source first, else (a save gives every entry a new source) by its place among the
+    /// entries of its name in the snapshot before, else by the name it had.
     /// </summary>
     public void Follow(VppPackage package)
     {
         if (_copies.Count == 0) return;
+        var before = _followed;
+        _followed = package;
         var bySource = new Dictionary<VppSource, VppItem>();
         foreach (var item in package.Items) bySource.TryAdd(item.Source, item);
         bool renamed = false;
@@ -116,10 +121,10 @@ public sealed class VppWorkFolder : IDisposable
         {
             VppItem? found = null;
             for (int i = c.Sources.Count - 1; i >= 0 && found is null; i--) bySource.TryGetValue(c.Sources[i], out found);
-            if (found is null && package.Find(c.EntryName) is { } byName)
+            if (found is null)
             {
-                found = byName;
-                c.Sources.Add(byName.Source);
+                found = before is not null && ItemOf(c, before) is { } was ? package.SameEntry(before, was) : package.Find(c.EntryName);
+                if (found is not null) c.Sources.Add(found.Source);
             }
             if (found is null || string.Equals(found.Name, c.EntryName, StringComparison.Ordinal)) continue;
             c.EntryName = found.Name;
@@ -134,10 +139,20 @@ public sealed class VppWorkFolder : IDisposable
         if (_copies.TryGetValue(copyPath, out var c) && !c.Sources.Contains(source)) c.Sources.Add(source);
     }
 
-    /// <summary>Follows a rename inside the packfile so a later update goes to the right entry.</summary>
-    public void NoteRenamed(string oldName, string newName)
+    /// <summary>The entry of <paramref name="package"/> whose work copy is at <paramref name="copyPath"/>, or null when the package no longer has it.</summary>
+    public VppItem? ItemOf(string copyPath, VppPackage package) => _copies.TryGetValue(copyPath, out var c) ? ItemOf(c, package) : null;
+
+    private static VppItem? ItemOf(Copy copy, VppPackage package)
     {
-        foreach (var c in _copies.Values.Where(c => string.Equals(c.EntryName, oldName, StringComparison.OrdinalIgnoreCase))) c.EntryName = newName;
+        VppItem? found = null;
+        for (int i = copy.Sources.Count - 1; i >= 0 && found is null; i--) found = package.Items.FirstOrDefault(item => item.Source == copy.Sources[i]);
+        return found;
+    }
+
+    /// <summary>Follows a rename inside the packfile, which keeps the entry's <paramref name="source"/>, so a later update goes to the right entry.</summary>
+    public void NoteRenamed(VppSource source, string newName)
+    {
+        foreach (var c in _copies.Values.Where(c => c.Sources.Contains(source))) c.EntryName = newName;
     }
 
     /// <summary>
@@ -207,19 +222,8 @@ public sealed class VppWorkFolder : IDisposable
         return safe;
     }
 
-    /// <summary>
-    /// True when Windows treats <paramref name="fileName"/> as a DOS device: the part before the FIRST dot, without
-    /// trailing spaces, is CON, PRN, AUX, NUL, COM0-9 / LPT0-9 (superscript digits too), CONIN$ or CONOUT$
-    /// ("con.foo.tga" and "nul .tga" are devices).
-    /// </summary>
-    public static bool IsDeviceName(string fileName)
-    {
-        int dot = fileName.IndexOf('.');
-        string stem = (dot < 0 ? fileName : fileName[..dot]).TrimEnd(' ').ToUpperInvariant();
-        if (stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$") return true;
-        return stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
-            && (char.IsAsciiDigit(stem[3]) || stem[3] is '¹' or '²' or '³');
-    }
+    /// <summary>True when Windows treats <paramref name="fileName"/> as a DOS device (see <see cref="Cairn.Assets.VppExtraction.IsDeviceName"/>).</summary>
+    public static bool IsDeviceName(string fileName) => Cairn.Assets.VppExtraction.IsDeviceName(fileName);
 
     /// <summary>Copies exactly <paramref name="size"/> bytes; throws when the source ends early (a truncated packfile) or holds more.</summary>
     public static void CopyExactly(Stream input, Stream output, long size, string entryName, CancellationToken token = default)

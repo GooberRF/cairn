@@ -47,6 +47,23 @@ public static class Rf2AnimationConverter
         return Convert(RfaReader.Read(data, name), name);
     }
 
+    /// <summary>What converting a Red Faction II clip approximates, or why it cannot be converted, as Problems rows.</summary>
+    /// <param name="clip">The version 9 clip.</param>
+    /// <param name="name">Its file name.</param>
+    public static IReadOnlyList<Diagnostic> Diagnostics(RfaClip clip, string name)
+    {
+        try
+        {
+            return [.. Convert(clip, name).Report.Select(n => new Diagnostic(LegacyMeshSource.NoteCode, DiagnosticSeverity.Info, n,
+                "Converting the clip does this; the converted clip is what Red Faction would play.", DiagnosticLocation.Document))];
+        }
+        catch (AssetFormatException ex)
+        {
+            return [new Diagnostic(LegacyMeshSource.UnreadableCode, DiagnosticSeverity.Error, $"{name} cannot be converted: {ex.Message}",
+                "The clip plays here, but no Red Faction clip can be made from it.", DiagnosticLocation.Document)];
+        }
+    }
+
     /// <summary>Converts a Red Faction II clip read by <see cref="RfaReader"/> to version 8.</summary>
     /// <param name="clip">The version 9 clip.</param>
     /// <param name="sourceName">Its file name (the output takes it).</param>

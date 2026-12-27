@@ -24,6 +24,9 @@ public sealed record RfgImportOptions
     /// <summary>What meshes without stored brush flags become.</summary>
     public RfgBrushKind BrushKind { get; init; } = RfgBrushKind.Auto;
 
+    /// <summary>The highest <see cref="Lod"/> offered (a submesh with fewer uses its last one).</summary>
+    public const int MaxOfferedLod = 5;
+
     /// <summary>V3M/V3C: the level of detail to convert (clamped to the LODs a submesh has).</summary>
     public int Lod { get; init; }
 
@@ -512,7 +515,7 @@ internal static class RfgOutput
         catch (InvalidOperationException e)
         {
             report.Error(LvlConvertCodes.TooLarge, e.Message);
-            return new LvlConversion(LvlConvertTarget.Rfg, report.Build(), null, null, null);
+            return new LvlConversion(LvlConvertTarget.Rfg, report.Build(), null, null);
         }
         foreach (string note in written.Notes) report.Warning(LvlRfgCodes.Written, note, LvlIssueKind.Dropped);
         int brushes = file.Groups.Sum(g => g.Brushes.Length);
@@ -525,14 +528,6 @@ internal static class RfgOutput
         report.Triangles = (int)Math.Min(int.MaxValue, file.Groups.Sum(g => g.Brushes.Sum(b => b.Geometry.Faces.Sum(f => (long)Math.Max(0, f.Corners.Length - 2)))));
         report.Info(LvlRfgCodes.Written, $"Group file version {version}: {LvlReportBuilder.Count(file.Groups.Length, "group")} ({moving} moving), {LvlReportBuilder.Count(brushes, "brush", "brushes")}, {LvlReportBuilder.Count(objects, "object")}. RED gives imported objects new uids where the level already uses theirs.");
         var bytes = written.Bytes;
-        return new LvlConversion(LvlConvertTarget.Rfg, report.Build(), file,
-            path =>
-            {
-                string full = Path.GetFullPath(path);
-                Directory.CreateDirectory(Path.GetDirectoryName(full) ?? ".");
-                Workspace.AtomicFile.WriteAllBytes(full, bytes);
-                return [full];
-            },
-            path => [Path.GetFullPath(path)]);
+        return new LvlConversion(LvlConvertTarget.Rfg, report.Build(), file, (name, _) => [new LvlOutputFile(name, bytes)]);
     }
 }

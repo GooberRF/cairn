@@ -83,7 +83,7 @@ public class LintContextTests
     [Fact]
     public async Task TheLooseStockWalkCopyDoesNotCollideWithTheStockClip()
     {
-        // research/rf_decomp/meshes_anims/ult2_walk.rfa is a loose copy of the clip in motions.vpp; a library
+        // The stock corpus's ult2_walk.rfa is a loose copy of the clip in motions.vpp; a library
         // over the corpus and a second folder holding the same bytes sees two copies.
         string? walk = TestPaths.CorpusFile("ult2_walk.rfa");
         if (walk is null) return;

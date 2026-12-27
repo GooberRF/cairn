@@ -1,0 +1,20 @@
+Usage: cairn-cli schema [<table>] [options]
+
+Shows what a game table holds: its sections, and their fields with types and order. Use it before
+editing a table instead of guessing a field. Without a table, lists the tables it knows.
+
+This command only reads.
+
+Arguments:
+  <table>                   The table's file name, such as weapons.tbl; all tables are listed when
+                            left out.
+
+Options:
+  --filter <pattern>        Only fields whose name or section matches, and the fields under them;
+                            without a table, only tables that match. Patterns are as in list.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --max-chars <n>           The most characters of result to print; longer lists are cut and marked
+                            as truncated. Default: 24000.
+  --verbose                 Print the technical details of a failure on standard error.

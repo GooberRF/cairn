@@ -1,10 +1,8 @@
 using System.Windows.Controls;
 using Cairn.Formats;
-using Cairn.Formats.Gltf;
-using Cairn.Formats.Obj;
 using Cairn.Lvl.Conversion;
 using Cairn.Lvl.Ui.Dialogs;
-using Cairn.Rfa.Formats.V3d;
+using Cairn.Rfa.Formats.Legacy;
 using Cairn.Ui.Modules;
 using Cairn.Workspace;
 
@@ -18,22 +16,11 @@ namespace Cairn.Lvl.Ui;
 /// </summary>
 public sealed partial class LvlModule
 {
-    /// <summary>The largest mesh, glTF or OBJ file read for a conversion.</summary>
-    private const long MaxMeshSourceBytes = 512L << 20;
+    /// <inheritdoc cref="LvlConvertJobs.IsMeshSource"/>
+    internal static bool IsMeshSource(string name) => LvlConvertJobs.IsMeshSource(name);
 
-    /// <summary>True when <paramref name="name"/> is a mesh, glTF or OBJ file, which converts to a group file.</summary>
-    internal static bool IsMeshSource(string name) => Path.GetExtension(name).ToLowerInvariant() is ".v3m" or ".v3c" or ".obj" or ".gltf" or ".glb";
-
-    /// <summary>True when <paramref name="name"/> is a glTF file (the only mesh source with objects to carry).</summary>
-    internal static bool IsGltfName(string name) => Path.GetExtension(name).ToLowerInvariant() is ".gltf" or ".glb";
-
-    private static ConversionTarget MeshRfgTarget(string sourceName) => new(".rfg", "Group file (.rfg)",
-        Path.GetExtension(sourceName).ToLowerInvariant() switch
-        {
-            ".obj" => "An editor group file for Alpine Faction's level editor: one brush per object or group (Cairn's comment lines restore its brush and face flags)",
-            ".gltf" or ".glb" => "An editor group file for Alpine Faction's level editor: one brush per mesh node (Cairn's extras restore brushes, groups and objects)",
-            _ => "An editor group file for Alpine Faction's level editor: one brush per submesh, from the chosen level of detail",
-        }, true);
+    /// <inheritdoc cref="LvlConvertJobs.IsGltfName"/>
+    internal static bool IsGltfName(string name) => LvlConvertJobs.IsGltfName(name);
 
     private MenuItem ImportMenuItem()
     {
@@ -72,7 +59,7 @@ public sealed partial class LvlModule
         }
         if (IsCubeMap(name)) return await ConvertCubeMapAsync(Path.GetFullPath(path), choice, cubeInstall);
         byte[] bytes;
-        try { bytes = await Task.Run(() => AtomicFile.ReadAllBytes(path, MaxMeshSourceBytes)); }
+        try { bytes = await Task.Run(() => AtomicFile.ReadAllBytes(path, LvlConvertJobs.MaxMeshSourceBytes)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AssetFormatException or ArgumentException or NotSupportedException)
         {
             base.Shell.Dialogs.ShowError($"Could not read {name}", ex.Message);
@@ -101,11 +88,10 @@ public sealed partial class LvlModule
         }
         choice = choice with { Options = choice.Options with { Target = LvlConvertTarget.Rfg } };
         var bytes = request.Bytes;
-        string? path = request.FilePath;
-        var sibling = request.ReadSibling;
-        var job = new LvlJob(name, _ => throw new InvalidOperationException("A mesh is not read as a level."), _ => null)
+        var job = new LvlConvertSource(name, () => bytes)
         {
-            Direct = (chosen, ct) => MeshToRfg(bytes, name, path, sibling, chosen.Import, ct),
+            FilePath = request.FilePath,
+            Siblings = request.ReadSibling is { } read ? new MeshSiblings(packfile ?? name, () => request.ArchiveEntryNames, n => read(n) is not null, read, (_, _) => null) : null,
         };
         var add = request.AddToArchive is { } addToArchive ? (Func<string, IReadOnlyList<(string Name, byte[] Bytes)>, bool, IReadOnlyList<string>?>)addToArchive : null;
         var outcomes = await RunJobsAsync([job], choice, add, request.ArchiveEntryNames, packfile, nextTo, request.Interactive, null);
@@ -115,61 +101,5 @@ public sealed partial class LvlModule
         if (request.Interactive && !base.Shell.IsDiagnosticRun && choice.Place != LvlOutputPlace.IntoPackfile && File.Exists(outcome.Written[0]))
             base.Shell.OpenFile(outcome.Written[0]);
         return outcome.Written[0];
-    }
-
-    /// <summary>
-    /// Reads a mesh (.v3m, .v3c), glTF (.gltf, .glb) or OBJ file and converts it to a group file. A .gltf's buffers and
-    /// images and an OBJ's .mtl come from beside <paramref name="filePath"/>, else through <paramref name="sibling"/>
-    /// (the rest of a packfile). Any thread.
-    /// </summary>
-    /// <exception cref="AssetFormatException">The file cannot be read.</exception>
-    internal static LvlConversion MeshToRfg(byte[] bytes, string name, string? filePath, Func<string, byte[]?>? sibling, RfgImportOptions options, CancellationToken ct)
-    {
-        string? folder = filePath is null ? null : Path.GetDirectoryName(Path.GetFullPath(filePath));
-        byte[]? Beside(string relative)
-        {
-            if (folder is not null)
-            {
-                // a .gltf's URIs stay inside its folder (the reader has checked they are relative)
-                string target = Path.GetFullPath(Path.Combine(folder, relative));
-                string prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
-                if (target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && File.Exists(target)) return AtomicFile.ReadAllBytes(target, MaxMeshSourceBytes);
-                return null;
-            }
-            if (sibling is null) return null;
-            // packfiles have no folders: a path inside one is looked up by its file name
-            return sibling(relative) ?? sibling(Path.GetFileName(relative));
-        }
-        switch (Path.GetExtension(name).ToLowerInvariant())
-        {
-            case ".v3m":
-            case ".v3c":
-                return LvlConverter.MeshToRfg(V3dReader.Read(bytes, name), name, options, ct);
-            case ".gltf":
-            case ".glb":
-                return LvlConverter.GltfToRfg(GltfReader.Read(bytes, name, Beside), name, options, ct);
-            case ".obj":
-            {
-                var obj = ObjReader.Read(bytes, name);
-                MtlDocument? materials = null;
-                if (folder is not null) materials = ObjReader.ReadMaterialLibraries(obj, folder).Materials;
-                else if (sibling is not null)
-                {
-                    materials = new MtlDocument();
-                    foreach (string library in obj.MaterialLibraries)
-                    {
-                        if (Beside(library) is not { } mtlBytes) continue;
-                        var mtl = ObjReader.ReadMtl(mtlBytes, library);
-                        int offset = materials.Materials.Count;
-                        materials.Materials.AddRange(mtl.Materials);
-                        foreach (var comment in mtl.Comments)
-                            materials.Comments.Add(comment with { MaterialIndex = comment.MaterialIndex < 0 ? offset - 1 : comment.MaterialIndex + offset });
-                    }
-                }
-                return LvlConverter.ObjToRfg(obj, materials, name, options, ct);
-            }
-            default:
-                throw new AssetFormatException($"'{name}' is not a glTF, OBJ or mesh file.");
-        }
     }
 }

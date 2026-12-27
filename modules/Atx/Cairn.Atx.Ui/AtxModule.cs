@@ -20,7 +20,7 @@ public sealed class AtxModule : ModuleBase, IAssetPreviewProvider, IAssetConvert
     /// <inheritdoc/>
     public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName) =>
         sourceName.EndsWith(".vbm", StringComparison.OrdinalIgnoreCase)
-            ? [new(".atx", "Animated texture (.atx)", "Write the bitmap's frames as images plus an .atx that plays them at its frame rate, then open the .atx", false)]
+            ? [ConversionTarget.From(VbmImporter.Target)]
             : [];
 
     /// <summary>

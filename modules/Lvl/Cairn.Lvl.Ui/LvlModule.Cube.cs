@@ -3,7 +3,6 @@ using System.Windows.Input;
 using Cairn.Formats;
 using Cairn.Lvl.Conversion;
 using Cairn.Lvl.Model;
-using Cairn.Lvl.Reading;
 using Cairn.Lvl.Ui.Dialogs;
 using Cairn.Workspace;
 
@@ -16,9 +15,6 @@ namespace Cairn.Lvl.Ui;
 /// </summary>
 public sealed partial class LvlModule
 {
-    /// <summary>The largest Cube engine map read (the largest sample is about 20 MB as stored).</summary>
-    private const long MaxCubeMapBytes = 256L << 20;
-
     /// <summary>The file filter of File › Import › Group file from Cube engine map….</summary>
     internal const string CubeMapFilter = "Cube engine maps (*.ogz;*.cgz)|*.ogz;*.cgz|All files (*.*)|*.*";
 
@@ -26,7 +22,7 @@ public sealed partial class LvlModule
     /// True when <paramref name="name"/> is a Cube engine map (Sauerbraten and Tesseract <c>.ogz</c>, Cube and AssaultCube
     /// <c>.cgz</c>): imported to a group file from disk only.
     /// </summary>
-    internal static bool IsCubeMap(string name) => Path.GetExtension(name).ToLowerInvariant() is ".ogz" or ".cgz";
+    internal static bool IsCubeMap(string name) => LvlConvertJobs.IsCubeMap(name);
 
     /// <summary>File › Import › Group file from Cube engine map….</summary>
     private MenuItem CubeImportMenuItem()
@@ -58,7 +54,7 @@ public sealed partial class LvlModule
         string name = Path.GetFileName(path);
         bool interactive = choice is null;
         byte[] bytes;
-        try { bytes = await Task.Run(() => AtomicFile.ReadAllBytes(path, MaxCubeMapBytes)); }
+        try { bytes = await Task.Run(() => AtomicFile.ReadAllBytes(path, LvlConvertJobs.MaxCubeMapBytes)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AssetFormatException or ArgumentException or NotSupportedException)
         {
             base.Shell.Dialogs.ShowError($"Could not read {name}", ex.Message);
@@ -73,7 +69,7 @@ public sealed partial class LvlModule
             CubeGame game;
             var cursor = Mouse.OverrideCursor;
             Mouse.OverrideCursor = Cursors.Wait;
-            try { game = await Task.Run(() => CubeGameOf(bytes, name)); }
+            try { game = await Task.Run(() => LvlConvertJobs.CubeGameOf(bytes, name)); }
             catch (Exception ex) when (ex is AssetFormatException or InvalidDataException)
             {
                 Mouse.OverrideCursor = cursor;
@@ -85,10 +81,7 @@ public sealed partial class LvlModule
             if (choice is null) return null;
         }
         choice = choice with { Options = choice.Options with { Target = LvlConvertTarget.Rfg } };
-        var job = new LvlJob(name, _ => throw new InvalidOperationException("A Cube engine map is not read as a level."), _ => null)
-        {
-            Direct = (chosen, ct) => CubeMapToRfg(bytes, path, chosen.Options, install, ct),
-        };
+        var job = new LvlConvertSource(name, () => bytes) { FilePath = path, CubeInstall = install };
         var outcomes = await RunJobsAsync([job], choice, null, [], null, nextTo, interactive, null);
         var outcome = outcomes?.FirstOrDefault();
         if (outcome is not { Succeeded: true }) return null;
@@ -97,21 +90,7 @@ public sealed partial class LvlModule
         return outcome.Written[0];
     }
 
-    /// <summary>The game a Cube engine map is for (read in full: Sauerbraten and Tesseract maps name their game after the variables).</summary>
-    /// <exception cref="AssetFormatException">The map cannot be read.</exception>
-    internal static CubeGame CubeGameOf(byte[] bytes, string name) =>
-        OgzReader.HasExtension(name) ? OgzReader.Read(bytes, name).Game : CgzReader.Read(bytes, name).Game;
-
-    /// <summary>
-    /// Converts a Cube engine map to a group file with the Convert window's Cube engine options (the objects carried are
-    /// its own). Any thread; cancelling <paramref name="ct"/> stops it with <see cref="OperationCanceledException"/>.
-    /// </summary>
-    internal static LvlConversion CubeMapToRfg(byte[] bytes, string mapPath, LvlConvertOptions options, IReadOnlyList<string>? install, CancellationToken ct)
-    {
-        var o = options with { Target = LvlConvertTarget.Rfg, Objects = options.Cube.Objects, TextureResolver = null };
-        return OgzReader.HasExtension(mapPath)
-            ? CubeLevelConversion.ConvertOgz(bytes, mapPath, o, install, ct)
-            // a .cgz grid has no detail level: one remembered from an .ogz conversion is not passed on
-            : CubeLevelConversion.ConvertCgz(bytes, mapPath, o with { Cube = o.Cube with { DetailLevel = new CubeConvertOptions().DetailLevel } }, install, ct);
-    }
+    /// <inheritdoc cref="LvlConvertJobs.CubeMapToRfg"/>
+    internal static LvlConversion CubeMapToRfg(byte[] bytes, string mapPath, LvlConvertOptions options, IReadOnlyList<string>? install, CancellationToken ct) =>
+        LvlConvertJobs.CubeMapToRfg(bytes, mapPath, options, install, ct);
 }

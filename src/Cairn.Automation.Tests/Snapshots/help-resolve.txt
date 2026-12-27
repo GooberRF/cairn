@@ -1,0 +1,32 @@
+Usage: cairn-cli resolve <name> [options]
+
+Shows where the game finds an asset by name, which other copies that one hides, and the order in
+which places are searched. For a level (.rfl) on the disk, shows whether the copy the game uses, the
+last one loaded, hides it. The exit code is 1 when nobody has the file, and 4 when that cannot be
+said because the game folder is not known (found is then unknown).
+
+This command only reads.
+
+Arguments:
+  <name>                    The asset's file name, such as rock02.tga, or a level's path.
+
+Options:
+  --from <folder>           Search this folder first, as if a file in it asked for the asset.
+
+Where assets are looked up:
+  --game-dir <folder>       The Red Faction folder to use in place of the one in the settings.
+  --mod <name>              Look assets up as when the game is started with this mod: the packfiles
+                            in mods\<name> of the game folder count too, loaded last. Without it
+                            they do not count.
+  --search <folder>         A search folder; those given replace the settings' search folders. May
+                            be repeated.
+  --settings <file>         The settings file to read in place of the app's own. The game folder is
+                            then not looked for on this machine.
+  --install <folder>        An install folder of the source game, for Cube engine maps. May be
+                            repeated.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --max-chars <n>           The most characters of result to print; longer lists are cut and marked
+                            as truncated. Default: 24000.
+  --verbose                 Print the technical details of a failure on standard error.

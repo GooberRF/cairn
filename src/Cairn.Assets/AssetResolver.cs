@@ -16,7 +16,7 @@ public enum AssetSourceKind
     GameArchive,
     /// <summary>A loose file under the game's user_maps folders.</summary>
     GameFolder,
-    /// <summary>A .vpp under the game's user_maps folders.</summary>
+    /// <summary>A .vpp under the game's user_maps folders, or in the folder of <see cref="AssetResolverOptions.Mod"/>.</summary>
     GameFolderArchive,
 }
 
@@ -103,13 +103,13 @@ public sealed record AssetLocation(
 }
 
 /// <summary>
-/// The .vpp archives one search location contributes, grouped for a browser. Groups come back in
-/// the resolver's own search order.
+/// The .vpp archives one search location contributes, grouped for a browser: a listing, not the order
+/// in which copies of one name win (see <see cref="AssetResolver"/>).
 /// </summary>
 /// <param name="Kind">Which search location this is.</param>
 /// <param name="Folder">The folder the archives were found in.</param>
 /// <param name="Label">The heading a browser shows, e.g. "Red Faction (D:\Games\RF)".</param>
-/// <param name="ArchivePaths">Full paths of the .vpp files, in the order they are searched.</param>
+/// <param name="ArchivePaths">Full paths of the .vpp files, by name.</param>
 /// <param name="IsSearched">
 /// True when a name inside these archives is one the engine — and this resolver — would find. A .vpp
 /// sitting next to the document is listed for convenience but is <i>not</i> searched: RF only reads
@@ -133,12 +133,17 @@ public sealed class AssetResolverOptions
 
     /// <summary>The Red Faction install directory, searched last.</summary>
     public string? GameDirectory { get; init; }
+
+    /// <summary>The mod the game is taken to be started with, a folder of its <c>mods</c> folder; null for none.</summary>
+    public string? Mod { get; init; }
 }
 
 /// <summary>
 /// Finds any file the engine would find by name — clips, meshes, tables, textures — through the
 /// document's folder, the user's search folders (loose files, then their .vpp archives) and finally
-/// the game install (root .vpp files, then <c>user_maps</c>). Texture names alone go through the
+/// the game install (root .vpp files, then <c>user_maps</c>). Of the copies in the game's packfiles it
+/// finds the one the game uses: the last loaded that may replace the others (<see cref="GamePackfiles"/>
+/// has the order), and in every packfile the last entry of a repeated name. Texture names alone go through the
 /// engine's supersede chain first (.dds, .png, .jpg, .jpeg siblings, then the literal name). Indexes
 /// are built lazily, cached by folder/archive timestamp, and safe to use from several threads.
 /// </summary>
@@ -216,6 +221,7 @@ public sealed class AssetResolver
         DocumentFolder = documentFolder,
         SearchFolders = Options.SearchFolders,
         GameDirectory = Options.GameDirectory,
+        Mod = Options.Mod,
     }, this, _overlay);
 
     /// <summary>
@@ -265,13 +271,15 @@ public sealed class AssetResolver
         name.EndsWith(".vbm", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".tga", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The <c>user_maps</c> subfolders the game treats as asset directories, in search order.
+    /// The <c>user_maps</c> subfolders this resolver looks in: the editor's custom textures, then the folders the game loads
+    /// packfiles from, in load order. Loose files are taken from the first folder that has them; of packfiles the last
+    /// loaded wins, as in the game.
     /// </summary>
-    // Order: "textures" is the editor's own custom-texture folder (editor_patch/textures.cpp), not an
-    // engine packfile directory, so it stays first; the other three mirror Alpine Faction's
-    // load_additional_packfiles_new (game_patch/misc/vpackfile.cpp), which loads projects, single then
-    // multi — also their precedence, since a user_maps entry never overrides one already registered.
-    public static IReadOnlyList<string> GameSubFolders { get; } = ["textures", "projects", "single", "multi"];
+    // "textures" is the editor's own custom-texture folder (editor_patch/textures.cpp), not an engine packfile
+    // directory. The other three are loaded by Alpine Faction's load_additional_packfiles_new
+    // (game_patch/misc/vpackfile.cpp): there a user_maps entry replaces one from user_maps loaded before it, but one
+    // of the game's own packfiles only when the player allows it in the launcher (off by default, and assumed off).
+    public static IReadOnlyList<string> GameSubFolders { get; } = ["textures", .. GamePackfiles.UserMapsFolders];
 
     /// <summary>The game folder's sub-folder the game plays Bink movies (<c>.bik</c>) from, as loose files.</summary>
     public static string MovieFolder { get; } = Path.Combine("data", "movies");
@@ -438,20 +446,7 @@ public sealed class AssetResolver
     /// </summary>
     public IReadOnlyList<AssetLocation> Enumerate(IReadOnlyCollection<string> extensions, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(extensions);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var result = new List<AssetLocation>();
-        foreach (var provider in Providers())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            foreach (var location in provider.List(this, cancellationToken))
-            {
-                string name = location.ResolvedName;
-                if (!extensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase))) continue;
-                if (seen.Add(name)) result.Add(location);
-            }
-        }
-        return result;
+        return [.. EnumerateAll(extensions, null, cancellationToken).DistinctBy(l => l.ResolvedName, StringComparer.OrdinalIgnoreCase)];
     }
 
     /// <summary>
@@ -489,46 +484,61 @@ public sealed class AssetResolver
         bool Wanted(string name) => extensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
         var result = new List<AssetLocation>();
         var providers = Providers();
-        int totalArchives = archiveDone is null ? 0 : providers.OfType<ArchiveFolderProvider>().Sum(p => GetFolder(p.Folder).Archives.Count);
+        var archives = providers.OfType<ArchiveProvider>().ToDictionary(p => p, p => p.Folders.SelectMany(f => f.Archives(this).Select(vpp => (f.Kind, Vpp: vpp))).ToList());
+        int totalArchives = archives.Values.Sum(a => a.Count);
         int doneArchives = 0;
         foreach (var provider in providers)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (provider is ArchiveFolderProvider archives)
+            if (provider is FolderProvider files)
             {
-                foreach (string vpp in GetFolder(archives.Folder).Archives)
+                foreach (var location in files.List(this))
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (cachedArchiveEntries?.Invoke(vpp) is { } entries)
-                    {
-                        foreach (var entry in entries)
-                        {
-                            if (Wanted(entry.Name))
-                                result.Add(new AssetLocation(entry.Name, entry.Name, archives.Kind, null, vpp, entry));
-                        }
-                    }
-                    else if (GetArchive(vpp) is { } archive)
-                    {
-                        foreach (var entry in archive.Entries)
-                        {
-                            if (Wanted(entry.Name))
-                                result.Add(new AssetLocation(entry.Name, entry.Name, archives.Kind, null, vpp, entry) { Archive = archive });
-                        }
-                    }
-                    archiveDone?.Invoke(++doneArchives, totalArchives);
+                    if (Wanted(location.ResolvedName)) result.Add(location);
                 }
                 continue;
             }
-            foreach (var location in provider.List(this, cancellationToken))
+            foreach (var (kind, vpp) in archives[(ArchiveProvider)provider])
             {
-                if (Wanted(location.ResolvedName)) result.Add(location);
+                cancellationToken.ThrowIfCancellationRequested();
+                var cached = cachedArchiveEntries?.Invoke(vpp);
+                var archive = cached is null ? GetArchive(vpp) : null;
+                foreach (var entry in LastCopiesFirst((cached ?? archive?.Entries ?? []).Where(e => Wanted(e.Name))))
+                    result.Add(new AssetLocation(entry.Name, entry.Name, kind, null, vpp, entry) { Archive = archive });
+                archiveDone?.Invoke(++doneArchives, totalArchives);
             }
         }
+        PreferUiStrings(result);
         return result;
     }
 
     /// <summary>
-    /// Every .vpp archive this resolver can see, grouped by search location and in search order.
+    /// A packfile's entries in their order, but the copies of a repeated name from the last to the first, because the game
+    /// uses the last. The position in the file decides, not the list: a cached list may be in another order.
+    /// </summary>
+    private static IReadOnlyList<VppEntry> LastCopiesFirst(IEnumerable<VppEntry> entries)
+    {
+        var list = entries.ToList();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (list.All(e => names.Add(e.Name))) return list;
+        // an empty entry starts where the next one does, so of two at one offset the one with data is the later
+        return [.. list.GroupBy(e => e.Name, StringComparer.OrdinalIgnoreCase).SelectMany(g => g.OrderByDescending(e => e.Offset).ThenByDescending(e => e.Size))];
+    }
+
+    /// <summary>Puts the copy of <c>strings.tbl</c> the game takes from its <c>ui.vpp</c> before the game's other copies.</summary>
+    private static void PreferUiStrings(List<AssetLocation> locations)
+    {
+        static bool IsStrings(AssetLocation l) => l.Kind == AssetSourceKind.GameArchive && GamePackfiles.IsTakenFromUi(l.ResolvedName);
+        int first = locations.FindIndex(IsStrings);
+        int ui = locations.FindIndex(l => IsStrings(l) && GamePackfiles.IsUiPackfile(l.ArchivePath));
+        if (ui <= first) return;
+        var used = locations[ui];
+        locations.RemoveAt(ui);
+        locations.Insert(first, used);
+    }
+
+    /// <summary>
+    /// Every .vpp archive this resolver can see, grouped by search location, by name within a group.
     /// Folder listings are the cached ones resolution uses; the archives are not opened here.
     /// </summary>
     public IReadOnlyList<VppSourceGroup> DescribeArchiveSources()
@@ -557,6 +567,7 @@ public sealed class AssetResolver
                 string dir = Path.Combine(game, "user_maps", sub);
                 Add(dir, AssetSourceKind.GameFolderArchive, Path.Combine("user_maps", sub), searched: true);
             }
+            if (Options.Mod is { } mod) Add(Path.Combine(game, GamePackfiles.ModsFolder, mod), AssetSourceKind.GameFolderArchive, Path.Combine(GamePackfiles.ModsFolder, mod), searched: true);
         }
 
         return groups;
@@ -642,22 +653,39 @@ public sealed class AssetResolver
             foreach (string folder in Options.SearchFolders)
             {
                 if (string.IsNullOrWhiteSpace(folder)) continue;
-                list.Add(new ArchiveFolderProvider(folder, AssetSourceKind.SearchFolderArchive));
+                list.Add(new ArchiveProvider(Path.Combine(folder, "*.vpp"), new ArchiveFolder(folder, AssetSourceKind.SearchFolderArchive)));
             }
 
             if (!string.IsNullOrWhiteSpace(Options.GameDirectory))
             {
                 string game = Options.GameDirectory!;
-                list.Add(new ArchiveFolderProvider(game, AssetSourceKind.GameArchive));
+                string UserMaps(string sub) => Path.Combine(game, "user_maps", sub);
+                // A mod is loaded last and may replace anything.
+                if (Options.Mod is { } mod)
+                {
+                    string mods = Path.Combine(game, GamePackfiles.ModsFolder, mod);
+                    list.Add(new ArchiveProvider(Path.Combine(mods, "*.vpp"), new ArchiveFolder(mods, AssetSourceKind.GameFolderArchive, all => GamePackfiles.InFolder(all).Reverse())));
+                }
+                // The game keeps the copy it loads last, so its packfiles are searched from the last loaded to the first.
+                // Those of user_maps come after its own: they may not replace a file of the game (GamePackfiles).
+                list.Add(new ArchiveProvider(Path.Combine(game, "*.vpp"),
+                    new ArchiveFolder(game, AssetSourceKind.GameArchive, all => GamePackfiles.InRoot(all).Reverse())));
                 // The game plays Bink movies (intro.bik, the cutscenes) as loose files from data\movies (RF.exe
                 // holds "data\movies" and "*.bik"); nothing else is read from that folder.
                 list.Add(new FolderProvider(Path.Combine(game, MovieFolder), AssetSourceKind.GameFolder, ".bik"));
-                foreach (string sub in GameSubFolders)
+                foreach (string sub in GameSubFolders) list.Add(new FolderProvider(UserMaps(sub), AssetSourceKind.GameFolder));
+                foreach (string sub in GamePackfiles.UserMapsFolders.Reverse())
                 {
-                    string dir = Path.Combine(game, "user_maps", sub);
-                    list.Add(new FolderProvider(dir, AssetSourceKind.GameFolder));
-                    list.Add(new ArchiveFolderProvider(dir, AssetSourceKind.GameFolderArchive));
+                    list.Add(new ArchiveProvider(Path.Combine(UserMaps(sub), "*.vpp"),
+                        new ArchiveFolder(UserMaps(sub), AssetSourceKind.GameFolderArchive, all => GamePackfiles.InFolder(all).Reverse())));
                 }
+                // Packfiles there that the game does not load: still found, but never in place of a file it does load.
+                list.Add(new ArchiveProvider($"packfiles in {game} and its user_maps folders that the game does not load",
+                [
+                    new ArchiveFolder(game, AssetSourceKind.GameArchive, all => all.Except(GamePackfiles.InRoot(all))),
+                    .. GameSubFolders.Select(sub => new ArchiveFolder(UserMaps(sub), AssetSourceKind.GameFolderArchive,
+                        GamePackfiles.UserMapsFolders.Contains(sub) ? all => all.Except(GamePackfiles.InFolder(all)) : null)),
+                ]));
             }
 
             _providers = list;
@@ -669,8 +697,6 @@ public sealed class AssetResolver
     {
         public abstract AssetLocation? TryFind(
             AssetResolver owner, string requested, string candidate, CancellationToken cancellationToken, LookupScope scope);
-
-        public abstract IEnumerable<AssetLocation> List(AssetResolver owner, CancellationToken cancellationToken);
 
         public abstract void Ensure(AssetResolver owner, CancellationToken cancellationToken);
 
@@ -692,7 +718,7 @@ public sealed class AssetResolver
                 : null;
         }
 
-        public override IEnumerable<AssetLocation> List(AssetResolver owner, CancellationToken cancellationToken)
+        public IEnumerable<AssetLocation> List(AssetResolver owner)
         {
             foreach (var (name, path) in owner.GetFolder(folder).Files.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
                 if (Serves(name)) yield return new AssetLocation(name, name, kind, path, null, null);
@@ -703,52 +729,70 @@ public sealed class AssetResolver
         public override string Describe() => only is null ? folder : Path.Combine(folder, "*" + only);
     }
 
-    private sealed class ArchiveFolderProvider(string folder, AssetSourceKind kind) : Provider
+    /// <summary>The packfiles of one folder that one step of the search takes, the one that wins first.</summary>
+    /// <param name="folder">The folder.</param>
+    /// <param name="kind">Which search location it is.</param>
+    /// <param name="pick">Chooses and orders the folder's packfiles (given by name); null for all of them, by name.</param>
+    private sealed class ArchiveFolder(string folder, AssetSourceKind kind, Func<IReadOnlyList<string>, IEnumerable<string>>? pick = null)
     {
+        private sealed record Picked(FolderIndex Index, IReadOnlyList<string> Archives);
+
+        private Picked? _picked;
+
         public string Folder => folder;
 
         public AssetSourceKind Kind => kind;
 
+        public IReadOnlyList<string> Archives(AssetResolver owner)
+        {
+            var index = owner.GetFolder(folder);
+            if (pick is null) return index.Archives;
+            // worked out once per listing of the folder: a lookup asks for it for every name it probes
+            var picked = _picked;
+            if (picked is null || !ReferenceEquals(picked.Index, index)) _picked = picked = new Picked(index, [.. pick(index.Archives)]);
+            return picked.Archives;
+        }
+    }
+
+    private sealed class ArchiveProvider(string description, params ArchiveFolder[] folders) : Provider
+    {
+        public IReadOnlyList<ArchiveFolder> Folders => folders;
+
         public override AssetLocation? TryFind(
             AssetResolver owner, string requested, string candidate, CancellationToken cancellationToken, LookupScope scope)
         {
-            var stamps = scope.StampsFor(folder);
-            foreach (string vpp in owner.GetFolder(folder).Archives)
+            foreach (var folder in folders)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                VppArchive? archive;
-                if (stamps is null) archive = owner.GetArchive(vpp);
-                else if (stamps.TryGetValue(Path.GetFileName(vpp), out var stamp)) archive = owner.GetArchive(vpp, stamp.Time, stamp.Size);
-                else continue; // gone since the folder was indexed
+                var archives = folder.Archives(owner);
+                if (archives.Count == 0) continue;
+                if (folder.Kind == AssetSourceKind.GameArchive && GamePackfiles.IsTakenFromUi(candidate))
+                    archives = [.. archives.OrderBy(p => GamePackfiles.IsUiPackfile(p) ? 0 : 1)];
+                var stamps = scope.StampsFor(folder.Folder);
+                foreach (string vpp in archives)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    VppArchive? archive;
+                    if (stamps is null) archive = owner.GetArchive(vpp);
+                    else if (stamps.TryGetValue(Path.GetFileName(vpp), out var stamp)) archive = owner.GetArchive(vpp, stamp.Time, stamp.Size);
+                    else continue; // gone since the folder was indexed
 
-                if (archive?.TryGetEntry(candidate, out var entry) == true)
-                    return new AssetLocation(requested, entry.Name, kind, null, vpp, entry) { Archive = archive };
+                    if (archive?.TryGetEntry(candidate, out var entry) == true)
+                        return new AssetLocation(requested, entry.Name, folder.Kind, null, vpp, entry) { Archive = archive };
+                }
             }
             return null;
         }
 
-        public override IEnumerable<AssetLocation> List(AssetResolver owner, CancellationToken cancellationToken)
-        {
-            foreach (string vpp in owner.GetFolder(folder).Archives)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var archive = owner.GetArchive(vpp);
-                if (archive is null) continue;
-                foreach (var entry in archive.Entries)
-                    yield return new AssetLocation(entry.Name, entry.Name, kind, null, vpp, entry) { Archive = archive };
-            }
-        }
-
         public override void Ensure(AssetResolver owner, CancellationToken cancellationToken)
         {
-            foreach (string vpp in owner.GetFolder(folder).Archives)
+            foreach (string vpp in folders.SelectMany(f => f.Archives(owner)))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 owner.GetArchive(vpp);
             }
         }
 
-        public override string Describe() => Path.Combine(folder, "*.vpp");
+        public override string Describe() => description;
     }
 
     // ── Indexes ───────────────────────────────────────────────────────────────

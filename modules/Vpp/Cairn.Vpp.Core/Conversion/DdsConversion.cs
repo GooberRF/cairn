@@ -1,11 +1,11 @@
+using Cairn.Formats;
 using Cairn.Formats.Imaging;
-using Cairn.Ui.Modules;
 using Cairn.Vpp.Editing;
 using Cairn.Vpp.Model;
 using Cairn.Workspace;
 
-// Not "Cairn.Vpp.Ui.Convert": a namespace of that name would hide System.Convert in the module's other files.
-namespace Cairn.Vpp.Ui.Conversion;
+// Not "Cairn.Vpp.Convert": a namespace of that name would hide System.Convert in the module's other files.
+namespace Cairn.Vpp.Conversion;
 
 /// <summary>Where converted files go.</summary>
 public enum DdsOutputMode
@@ -25,64 +25,16 @@ public enum DdsExistingPolicy
     Skip,
 }
 
-/// <summary>The converter's settings, persisted under <c>vpp.dds.</c> keys.</summary>
-public sealed record DdsConvertSettings
-{
-    public DdsEncodeOptions Encode { get; init; } = new();
-    public DdsOutputMode Output { get; init; } = DdsOutputMode.ReplaceOriginals;
-    public DdsExistingPolicy Existing { get; init; } = DdsExistingPolicy.Replace;
-    public string? Folder { get; init; }
-
-    /// <summary>Reads the saved settings (defaults for anything absent).</summary>
-    public static DdsConvertSettings Load(ModuleSettings? store)
-    {
-        if (store is null) return new();
-        T E<T>(string key, T fallback) where T : struct, Enum =>
-            Enum.TryParse<T>(store.Get<string>("dds." + key), out var v) ? v : fallback;
-        var d = new DdsEncodeOptions();
-        return new DdsConvertSettings
-        {
-            Encode = d with
-            {
-                Format = E("format", d.Format),
-                Mips = E("mips", d.Mips),
-                MipCount = Math.Clamp(store.Get("dds.mipCount", d.MipCount), 1, 15),
-                MipFilter = E("mipFilter", d.MipFilter),
-                Quality = E("quality", d.Quality),
-                Resize = E("resize", d.Resize),
-                Rounding = E("rounding", d.Rounding),
-                PremultiplyAlpha = store.Get("dds.premultiply", false),
-            },
-            Output = E("output", DdsOutputMode.ReplaceOriginals),
-            Existing = E("existing", DdsExistingPolicy.Replace),
-            Folder = store.Get<string>("dds.folder"),
-        };
-    }
-
-    /// <summary>Saves the settings.</summary>
-    public void Save(ModuleSettings? store)
-    {
-        if (store is null) return;
-        store.Set("dds.format", Encode.Format.ToString());
-        store.Set("dds.mips", Encode.Mips.ToString());
-        store.Set("dds.mipCount", Encode.MipCount);
-        store.Set("dds.mipFilter", Encode.MipFilter.ToString());
-        store.Set("dds.quality", Encode.Quality.ToString());
-        store.Set("dds.resize", Encode.Resize.ToString());
-        store.Set("dds.rounding", Encode.Rounding.ToString());
-        store.Set("dds.premultiply", Encode.PremultiplyAlpha);
-        store.Set("dds.output", Output.ToString());
-        store.Set("dds.existing", Existing.ToString());
-        store.Set("dds.folder", Folder);
-    }
-}
-
 /// <summary>One converted (or failed) image.</summary>
-/// <param name="Name">The source entry's name.</param>
+/// <param name="Item">The source entry: the one to replace, whichever others have its name.</param>
 /// <param name="DdsName">The target name.</param>
 /// <param name="Result">The encoded file, or null on failure.</param>
 /// <param name="Error">Why it failed, or null.</param>
-public sealed record DdsConvertResult(string Name, string DdsName, DdsEncodeResult? Result, string? Error);
+public sealed record DdsConvertResult(VppItem Item, string DdsName, DdsEncodeResult? Result, string? Error)
+{
+    /// <summary>The source entry's name.</summary>
+    public string Name => Item.Name;
+}
 
 /// <summary>What <see cref="DdsConversion.Apply"/> did.</summary>
 public sealed record DdsApplyReport(VppPackage Package, int Converted, IReadOnlyList<string> SkippedExisting);
@@ -90,6 +42,13 @@ public sealed record DdsApplyReport(VppPackage Package, int Converted, IReadOnly
 /// <summary>The packfile-side logic of the DDS converter (no UI).</summary>
 public static class DdsConversion
 {
+    /// <summary>What an image converts to.</summary>
+    public static ConversionTargetInfo Target { get; } =
+        new(".dds", "DDS texture (.dds)", "Convert the image to DDS for Alpine Faction (compressed or not, with mipmaps): in the packfile or into a folder", true);
+
+    /// <summary>The most mip levels that can be asked for.</summary>
+    public const int MaxMipCount = 15;
+
     /// <summary>Extensions the converter reads.</summary>
     public static readonly string[] Extensions = [".tga", ".png", ".jpg", ".jpeg", ".pcx"];
 
@@ -114,12 +73,12 @@ public static class DdsConversion
         try
         {
             var image = ImageDecoder.Decode(item.Source.ReadAll(), item.Name);
-            return new DdsConvertResult(item.Name, ddsName, DdsEncoder.EncodeDetailed(image, options, cancel), null);
+            return new DdsConvertResult(item, ddsName, DdsEncoder.EncodeDetailed(image, options, cancel), null);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is ImageDecodeException or IOException or ArgumentException or InvalidDataException or UnauthorizedAccessException)
         {
-            return new DdsConvertResult(item.Name, ddsName, null, ex.Message);
+            return new DdsConvertResult(item, ddsName, null, ex.Message);
         }
     }
 
@@ -160,12 +119,12 @@ public static class DdsConversion
             {
                 if (exists)
                 {
-                    p = VppEdit.Remove(VppEdit.Replace(p, r.DdsName, source), [r.Name]);
+                    p = VppEdit.Remove(VppEdit.Replace(p, r.DdsName, source), [r.Item]);
                 }
                 else
                 {
                     // Rename then replace keeps the entry's position in the packfile.
-                    p = VppEdit.Replace(VppEdit.Rename(p, r.Name, r.DdsName), r.DdsName, source);
+                    p = VppEdit.Replace(VppEdit.Rename(p, r.Item, r.DdsName), r.DdsName, source);
                 }
             }
             else

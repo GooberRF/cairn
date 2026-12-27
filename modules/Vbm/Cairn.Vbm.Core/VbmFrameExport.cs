@@ -1,4 +1,5 @@
 using System.Globalization;
+using Cairn.Formats;
 using Cairn.Formats.Imaging;
 using Cairn.Workspace;
 
@@ -20,6 +21,21 @@ public sealed record VbmExportFile(int Frame, string Path);
 /// </summary>
 public static class VbmFrameExport
 {
+    /// <summary>What a VBM's frames are written as, in the order menus list them.</summary>
+    public static IReadOnlyList<ConversionTargetInfo> Targets { get; } =
+    [
+        new(".tga", "Frames as TGA images", "Write the frames as Targa images (one file per frame); the frame rate is not kept", true),
+        new(".png", "Frames as PNG images", "Write the frames as PNG images (one file per frame); the frame rate is not kept", true),
+    ];
+
+    /// <summary>The format of an extension (".tga", ".png"), or null.</summary>
+    public static VbmExportFormat? FormatOf(string extension) => extension?.ToLowerInvariant() switch
+    {
+        ".tga" => VbmExportFormat.Tga,
+        ".png" => VbmExportFormat.Png,
+        _ => null,
+    };
+
     /// <summary>The extension written for <paramref name="format"/>.</summary>
     public static string Extension(VbmExportFormat format) => format == VbmExportFormat.Png ? ".png" : ".tga";
 

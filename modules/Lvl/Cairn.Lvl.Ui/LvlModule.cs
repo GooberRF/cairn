@@ -141,20 +141,8 @@ public sealed partial class LvlModule : ModuleBase, IAssetPreviewProvider, IAsse
     internal XffLevelReadOptions XffReadOptions(Func<string, byte[]?>? files) => new() { Scale = Settings.XffScale, ReadFile = files };
 
     /// <summary>Reads files beside a level: among <paramref name="siblings"/> (its packfile) first, then through <paramref name="resolver"/>. Any thread.</summary>
-    internal static Func<string, byte[]?>? FilesBeside(IAssetSiblings? siblings, AssetResolver? resolver)
-    {
-        if (siblings is null && resolver is null) return null;
-        return name =>
-        {
-            try
-            {
-                if (siblings?.Read(name) is { } own) return own;
-                return resolver?.Resolve(name) is { } location && Path.GetFileName(location.ResolvedName).Equals(Path.GetFileName(name), StringComparison.OrdinalIgnoreCase)
-                    ? location.ReadAllBytes() : null;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
-        };
-    }
+    internal static Func<string, byte[]?>? FilesBeside(IAssetSiblings? siblings, AssetResolver? resolver) =>
+        Conversion.LvlTextureSources.FilesBeside(siblings.ForLevel(), resolver);
 
     /// <summary>
     /// Where a tab's level finds its textures: the document's resolver (its folder, the rest of its packfile for a work
@@ -315,8 +303,8 @@ public sealed class LvlKind(LvlModule module, string id, string displayName, IRe
 
     public IDocument? CreateNew() => null;
 
-    /// <summary>Levels run to hundreds of megabytes (the largest known is 337 MB), well above the usual document limit.</summary>
-    public const long MaxLevelBytes = 1L << 30;
+    /// <summary>The largest level opened (<see cref="LvlSource.MaxBytes"/>).</summary>
+    public const long MaxLevelBytes = LvlSource.MaxBytes;
 
     public IDocument Open(string path) => Create(AtomicFile.ReadAllBytes(path, MaxLevelBytes), Path.GetFileName(path), Path.GetFullPath(path), null);
 

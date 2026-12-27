@@ -27,4 +27,9 @@
     <ProjectReference Include="..\..\..\src\Cairn.Formats\Cairn.Formats.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The writers of synthetic levels and maps. -->
+    <InternalsVisibleTo Include="Cairn.Automation.Tests" />
+  </ItemGroup>
+
 </Project>

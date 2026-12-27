@@ -47,6 +47,25 @@ public static class TblLinter
         return names;
     }
 
+    /// <summary>
+    /// <paramref name="text"/> with a CR before the LF of every line that ends in a // comment and has none, when that
+    /// keeps an edit from adding the "comment ended without CR" problem to a table that did not have it
+    /// (<paramref name="before"/>). Otherwise the text as it is: a table that has the problem already keeps its line endings.
+    /// </summary>
+    /// <param name="before">The table's text before the edit, or null for a new table.</param>
+    /// <param name="text">The text after it.</param>
+    /// <param name="schema">The table's schema, or null.</param>
+    public static string KeepCommentsClosed(string? before, string text, TblTableSchema? schema)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        TblDocument? Unclosed(string table) => TblDocument.Parse(table, schema) is var doc && Lint(doc).Any(d => d.Code == TblRules.CommentWithoutCr.Code) ? doc : null;
+        if (Unclosed(text) is not { } after || (before is not null && Unclosed(before) is not null)) return text;
+        var tokens = after.Tokens;
+        return TextEdit.ApplyAll(text, Enumerable.Range(1, Math.Max(0, tokens.Length - 1))
+            .Where(i => tokens[i].Kind == TblLexKind.NewLine && tokens[i - 1].Kind == TblLexKind.LineComment && text[tokens[i].Start] == '\n')
+            .Select(i => TextEdit.Insert(tokens[i].Start, "\r")));
+    }
+
     private static string MissingKey(string code, string name) => code + ":" + name.Trim();
 
     private sealed class Run(TblDocument doc, TblLintContext context)

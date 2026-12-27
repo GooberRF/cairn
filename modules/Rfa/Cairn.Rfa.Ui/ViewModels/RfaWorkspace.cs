@@ -528,23 +528,14 @@ public sealed partial class RfaWorkspace : ObservableObject
 
     // ── Preview partner memory ───────────────────────────────────────────────
 
-    private const string PreviewByClipKey = "rfa.previewMeshByClip";
-    private const string PreviewByBonesKey = "rfa.previewMeshByBones";
+    private const string PreviewByClipKey = PreviewMeshPick.ByClipKey;
+    private const string PreviewByBonesKey = PreviewMeshPick.ByBonesKey;
 
     /// <summary>The preview mesh the user picked for this clip before, or null.</summary>
-    public string? RememberedPreviewMesh(string? clipPath)
-    {
-        if (string.IsNullOrWhiteSpace(clipPath)) return null;
-        var map = Settings.Get<Dictionary<string, string>>(PreviewByClipKey);
-        return map is not null && map.TryGetValue(clipPath.ToLowerInvariant(), out string? mesh) ? mesh : null;
-    }
+    public string? RememberedPreviewMesh(string? clipPath) => PreviewMeshPick.RememberedFor(Settings, clipPath);
 
     /// <summary>The mesh last used for clips with this bone count, or null.</summary>
-    public string? LastPreviewMeshFor(int boneCount)
-    {
-        var map = Settings.Get<Dictionary<string, string>>(PreviewByBonesKey);
-        return map is not null && map.TryGetValue(boneCount.ToString(System.Globalization.CultureInfo.InvariantCulture), out string? mesh) ? mesh : null;
-    }
+    public string? LastPreviewMeshFor(int boneCount) => PreviewMeshPick.LastUsedFor(Settings, boneCount);
 
     /// <summary>Remembers the user's preview mesh for a clip (and for its bone count).</summary>
     public void RememberPreviewMesh(string? clipPath, int boneCount, string meshName)

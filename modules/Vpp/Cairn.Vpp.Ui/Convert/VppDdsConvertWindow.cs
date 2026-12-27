@@ -305,7 +305,7 @@ public sealed class VppDdsConvertWindow : Window
         {
             Format = Value<DdsTargetFormat>(_format),
             Mips = Value<DdsMipMode>(_mips),
-            MipCount = int.TryParse(_mipCount.Text, out var n) ? Math.Clamp(n, 1, 15) : 4,
+            MipCount = int.TryParse(_mipCount.Text, out var n) ? Math.Clamp(n, 1, DdsConversion.MaxMipCount) : 4,
             MipFilter = Value<ResampleFilter>(_filter),
             Quality = Value<DdsQuality>(_quality),
             Resize = Value<DdsResize>(_resize),

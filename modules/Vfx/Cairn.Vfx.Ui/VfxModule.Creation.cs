@@ -270,13 +270,8 @@ public sealed partial class VfxModule
         (IsEffectName(sourceName) && IsGltfExtension(targetExtension)) || IsRfeConversion(sourceName, targetExtension);
 
     /// <inheritdoc/>
-    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName) => IsEffectName(sourceName)
-        ?
-        [
-            new(".gltf", "glTF (.gltf + .bin)", "Export the effect as glTF in REDUX's layout (Cairn reads it back losslessly)", false),
-            new(".glb", "glTF binary (.glb)", "Export the effect as one .glb file (Cairn reads it back losslessly)", false),
-        ]
-        : Rfe.RfeConversionUi.IsRfeName(sourceName) ? [Rfe.RfeConversionUi.Target] : [];
+    public IReadOnlyList<ConversionTarget> TargetsFor(string sourceName) =>
+        [.. VfxConversions.TargetsFor(sourceName).Select(ConversionTarget.From)];
 
     /// <summary>
     /// The effect of the tab (unsaved edits included) or of a packfile entry's bytes as glTF: the save dialog, or without

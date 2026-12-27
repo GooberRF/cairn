@@ -68,6 +68,24 @@ public sealed class VfxGltfInterchangeTests(ITestOutputHelper output) : IDisposa
     }
 
     [Fact]
+    public void FacesOfADamagedMeshAreRefusedOrExportedSoon()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "samples", "vfx", "Primitive_Box.vfx"))) dir = dir.Parent;
+        if (dir is null) return; // not run from inside the repository
+        var vfx = VfxReader.Read(File.ReadAllBytes(Path.Combine(dir.FullName, "samples", "vfx", "Primitive_Box.vfx")), "Primitive_Box.vfx");
+        VfxFile Changed(Func<VfxFace, VfxFace> change) =>
+            vfx with { Sections = [.. vfx.Sections.Select(s => s is VfxMesh { Faces.Length: > 0 } m ? m with { Faces = m.Faces.SetItem(0, change(m.Faces[0])) } : s)] };
+        foreach (int vertex in new[] { -1, 1_000_000 })
+            Assert.Contains($"uses vertex {vertex}", Assert.Throws<ArgumentException>(() => VfxGltfExport.Export(Changed(f => f with { V1 = vertex }))).Message, StringComparison.Ordinal);
+
+        // a primitive for each slot that faces use, in order, whatever the numbers are
+        var slots = VfxGltfExport.Export(Changed(f => f with { MaterialIndex = int.MaxValue })).Meshes[0].Primitives.Select(p => p.Extras!["rf_face_material_index"]!.GetValue<int>()).ToList();
+        Assert.Equal(int.MaxValue, slots[^1]);
+        Assert.Equal(slots.Order(), slots);
+    }
+
+    [Fact]
     public void EditedVertexTriggersRebuildWithConsistentCounts()
     {
         var (_, _, vfx) = Stock0x40006().FirstOrDefault(s => s.File.Sections.OfType<VfxMesh>().Any(m => m.Faces.Length > 4 && !m.IsMorph));

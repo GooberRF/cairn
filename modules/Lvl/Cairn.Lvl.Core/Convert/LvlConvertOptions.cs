@@ -159,6 +159,13 @@ public sealed record LvlConvertOptions
     public LvlGeometryChoice ResolvedGeometry => Geometry != LvlGeometryChoice.Default ? Geometry
         : Target == LvlConvertTarget.Rfg ? LvlGeometryChoice.Brushes : LvlGeometryChoice.Compiled;
 
+    /// <summary>The same options with <paramref name="geometry"/>, kept as <see cref="LvlGeometryChoice.Default"/> when it is the target's own.</summary>
+    public LvlConvertOptions WithGeometry(LvlGeometryChoice geometry)
+    {
+        var standard = this with { Geometry = LvlGeometryChoice.Default };
+        return geometry == standard.ResolvedGeometry ? standard : this with { Geometry = geometry };
+    }
+
     /// <summary>The same options with one face class included or left out.</summary>
     public LvlConvertOptions WithFaceClass(RfFaceClass faceClass, bool include) => faceClass == RfFaceClass.Normal
         ? this with { IncludeNormalFaces = include }

@@ -111,19 +111,10 @@ public sealed partial class LvlConvertWindow
         right.Children.Add(NamePrefixRow());
         right.Children.Add(SectionLabel("Objects to carry"));
         var objects = new UniformGrid { Columns = 2 };
-        foreach (var (kind, text, tip, targets) in new (LvlObjectKinds, string, string, CubeObjectTarget[])[]
+        foreach (var choice in CubeObjectChoices.For(_cubeGame))
         {
-            (LvlObjectKinds.Lights, "Lights", "The map's lights (and spot lights) as Red Faction lights", [CubeObjectTarget.Light, CubeObjectTarget.SpotLight]),
-            (LvlObjectKinds.Items, "Items and flags", "Pickups as the nearest Red Faction items, and capture-the-flag flags", [CubeObjectTarget.Item, CubeObjectTarget.CtfFlag]),
-            (LvlObjectKinds.Spawns, "Spawn points", "Player starts as multiplayer respawn points, by team", [CubeObjectTarget.RespawnPoint]),
-            (LvlObjectKinds.Regions, "Jump pads", "Jump pads as push regions", [CubeObjectTarget.JumpPad]),
-            (CubeConvertOptions.TeleporterKinds, "Teleporters", "Each teleport as a trigger linked to an Alpine AF_Teleport_Player event at its destination; with Map models also its model, as a spinning .vfx on an Alpine mesh object", [CubeObjectTarget.Teleport]),
-            (LvlObjectKinds.AlpineMeshes, "Map models", "Map models as Alpine static meshes, each model written beside the group file as a .v3m with its skins (and the teleporters' models, when teleporters are carried)", [CubeObjectTarget.MapModel]),
-        })
-        {
-            // only the kinds the map's game has (AssaultCube has no jump pads or teleporters)
-            if (!CubeObjectTable.Rows.Any(r => r.Game == _cubeGame && targets.Contains(r.Target))) continue;
-            var box = Check(text, tip, () => (_options.Cube.Objects & kind) == kind, v => SetCube(c => c with { Objects = v ? c.Objects | kind : c.Objects & ~kind }));
+            var kind = choice.Objects;
+            var box = Check(choice.Title, choice.Description, () => (_options.Cube.Objects & kind) == kind, v => SetCube(c => c with { Objects = v ? c.Objects | kind : c.Objects & ~kind }));
             box.Margin = new Thickness(0, 2, 14, 2);
             objects.Children.Add(box);
         }

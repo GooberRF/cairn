@@ -424,12 +424,11 @@ public sealed class LegacyMeshTools(RfaWorkspace workspace)
         var failed = new List<string>();
         Task Work(IProgress<(double Fraction, string Item)> progress, CancellationToken ct) => Task.Run(() =>
         {
-            // A PS2 mesh's exporter twin is read from the whole packfile, selected or not (the first entry of a name).
-            var byName = new Dictionary<string, ArchiveBatchEntry>(StringComparer.OrdinalIgnoreCase);
-            foreach (var e in request.AllEntries.Concat(entries)) byName.TryAdd(e.Name, e);
+            // A PS2 mesh's exporter twin is read from the whole packfile, selected or not.
+            var byName = request.EntriesByName();
             var outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // Exporter files first: a PS2 mesh whose twin is selected too is made once, from the twin.
-            foreach (var (entry, i) in entries.OrderBy(e => e.Name.EndsWith(".rfm", StringComparison.OrdinalIgnoreCase) || e.Name.EndsWith(".rfc", StringComparison.OrdinalIgnoreCase)).Select((e, i) => (e, i)))
+            foreach (var (entry, i) in entries.OrderBy(e => LegacyMeshSupport.BatchRank(e.Name)).Select((e, i) => (e, i)))
             {
                 ct.ThrowIfCancellationRequested();
                 progress.Report(((double)i / entries.Count, entry.Name));
@@ -479,8 +478,7 @@ public sealed class LegacyMeshTools(RfaWorkspace workspace)
                 _ => $"Convert {files.Count:N0} {what}",
             };
             // a clip keeps its name: never over the entry it was read from, or another Red Faction II clip (both are kept)
-            var all = new Dictionary<string, ArchiveBatchEntry>(StringComparer.OrdinalIgnoreCase);
-            foreach (var e in request.AllEntries.Concat(request.Entries)) all.TryAdd(e.Name, e);
+            var all = request.EntriesByName();
             var named = Rf2ClipOutputs.PackfileNames([.. files, .. DistinctTextures(converted)], clipEntries.Select(e => e.Name), all.Keys,
                 name => all.TryGetValue(name, out var e) ? e.Read() : null);
             var names = files.Count == 0 ? [] : add(label, named, choice.Replace);

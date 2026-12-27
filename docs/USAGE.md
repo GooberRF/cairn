@@ -50,6 +50,7 @@ runs, and shows the Alpine Faction version a feature needs where it matters (for
 | Use Red Faction II's levels, meshes, animations and packfiles | [Use Red Faction II content](#use-red-faction-ii-content) |
 | Use Red Faction for N-Gage's levels, models, characters and music | [Use Red Faction for N-Gage content](#use-red-faction-for-n-gage-content) |
 | Turn a Cube, AssaultCube, Sauerbraten or Tesseract map into a group file | [Convert a Cube engine map](#convert-a-cube-engine-map) |
+| Check, convert or pack files from a script or with an AI agent | [Command line (cairn-cli)](#command-line-cairn-cli) |
 | Fix something that does not work | [Troubleshooting and FAQ](#troubleshooting-and-faq) |
 
 ## Contents
@@ -172,6 +173,16 @@ runs, and shows the Alpine Faction version a feature needs where it matters (for
     [Convert a Cube engine map](#convert-a-cube-engine-map) ·
     [Convert many levels in a packfile](#convert-many-levels-in-a-packfile) ·
     [Good to know (levels)](#good-to-know-levels) · [Limitations (levels)](#limitations-levels)
+- [Command line (cairn-cli)](#command-line-cairn-cli)
+  - [Run cairn-cli](#run-cairn-cli) · [Look at a file or folder](#look-at-a-file-or-folder) ·
+    [Check files from the command line](#check-files-from-the-command-line) ·
+    [See which copy the game uses](#see-which-copy-the-game-uses) ·
+    [Convert files from the command line](#convert-files-from-the-command-line) ·
+    [Extract entries](#extract-entries) · [Change a table or animated texture](#change-a-table-or-animated-texture) ·
+    [Apply repairs](#apply-repairs) · [Build or change a packfile](#build-or-change-a-packfile) ·
+    [Options for every command](#options-for-every-command) ·
+    [How cairn-cli protects your files](#how-cairn-cli-protects-your-files) ·
+    [Limitations (command line)](#limitations-command-line)
 - [Troubleshooting and FAQ](#troubleshooting-and-faq)
   - [Game folder and libraries](#game-folder-and-libraries) ·
     [Missing files and textures](#missing-files-and-textures) · [Opening and saving](#opening-and-saving) ·
@@ -301,8 +312,9 @@ module had before are still there.
 
 For previews and checks, Cairn finds files by name, as the game does. It looks in the open file's own folder (or
 packfile) first, then in your search folders (loose files before any `.vpp` in the same folder), then in the game: its packfiles and
-its `user_maps` folders. Which copy the *game* uses is a different question; see
-[How the game finds your files](#how-the-game-finds-your-files).
+its `user_maps` folders. Of several copies in the game's packfiles it takes the one the game loads last, as the game does.
+The *game* never uses your own folder or search folders, and it also loads `client_mods` and mods, where Cairn does not
+look; see [How the game finds your files](#how-the-game-finds-your-files).
 
 ### File associations
 
@@ -2828,6 +2840,333 @@ report says so.
   1 m above the feet. The default scales of Tesseract, AssaultCube and Cube are derived from the player's size, the
   jump pad strength is an estimate, and the 5,000-brush warning is provisional.
 
+## Command line (cairn-cli)
+
+`cairn-cli.exe` does Cairn's file work without the window: it inspects, checks, repairs, converts, extracts and packs.
+It is for scripts, batch files and AI agents, and it runs the same code as the app, so a file gets the same problems and
+the same converted result in both.
+
+- **Look**: `info`, `list`, `inspect`, `check`, `resolve`, `read`, `conversions`, `rules` and `schema` only read.
+- **Change**: `convert`, `extract`, `write`, `fix` and `pack` write files, and each has `--dry-run`.
+
+AI agents have a guide of their own, [Guide for AI agents](ai/AGENT-GUIDE.md), and a
+[Red Faction modding skill](ai/skills/rf-modding/SKILL.md). Exit codes, JSON and problem codes are in the
+[reference](REFERENCE.md#command-line-reference).
+
+### Run cairn-cli
+
+`cairn-cli.exe` is in the same folder as `Cairn.exe`. Open a command prompt there, or give its full path.
+
+```
+cairn-cli help
+cairn-cli help convert
+cairn-cli info
+```
+
+`help` lists the commands and `help <command>` one command's arguments. `info` shows the game folder and how it was
+found, the order in which assets are searched, and the formats. The game folder and the search folders are those of
+Cairn's settings, which `cairn-cli` reads and never changes.
+
+The examples below use the files in Cairn's `samples` folder. The program prints full paths; here their start is
+shortened to `…`, and so are long results and SHA-256 values.
+
+### Look at a file or folder
+
+`list` shows a folder or the entries of a packfile, one line each. `inspect` shows what one file is, with the files it
+refers to; `--detail brief` shows less and `--detail full` more.
+
+```
+> cairn-cli list samples/atx --filter *.tga --limit 3
+       12,306  hazard_strip_00.tga               64x64, 24-bit, uncompressed
+       12,306  hazard_strip_01.tga               64x64, 24-bit, uncompressed
+       12,306  hazard_strip_02.tga               64x64, 24-bit, uncompressed
+3 of 10 shown; for more, add --offset 3.
+
+> cairn-cli inspect samples/rfa/sample_figure.v3c
+name: sample_figure.v3c
+…
+sha256: 42f50c3f…
+details:
+  kind: Character mesh
+  readOnly: no
+  submeshes: 1
+  lods: 1
+  vertices: 360
+  triangles: 180
+  bones: 15
+  collisionSpheres: 3
+  references: sample_figure.tga
+…
+```
+
+For a file inside a packfile, add `--entry <name>`. It works with `inspect`, `check`, `read`, `conversions` and
+`convert`.
+
+### Check files from the command line
+
+`check` takes a file, a folder or a packfile and lists the problems, worst first. Add `--recursive` to check sub-folders
+and what is inside packfiles, so one call checks a whole mod.
+
+```
+> cairn-cli check samples --recursive --min-severity error
+error    ATX005  atx/broken_example.atx (line 16, column 10): "888_rgba" is not a pixel format the game knows, so it will refuse to load this texture. Did you mean "888_rgb"?
+         Valid formats are: 565, 565_rgb, 4444, 4444_argb, …
+         Fix ATX005@atx/broken_example.atx:16:10/0: Replace with "888_rgb"
+…
+33 checked: errors 8, warnings 24, info 4.
+Not checked (no rules for them): 3 .md.
+Note: Clips: RFA002, RFA010, RFA023 did not run. No character mesh with 15 bones was found in the search folders, …
+```
+
+- **Fix** lines are repairs that `fix` can make. **By hand** lines need a person.
+- **Note** lines say what could not be checked, usually because no game folder or search folder is known. They are not
+  problems, but the check was not complete. `write` and `fix` print the same notes.
+- `--codes TBL103,TBL108` looks only at those rules; `rules TBL103` explains one.
+- `--fail-on warning` ends with exit code 5 when there is a warning or an error, for scripts. Without it, `check` ends
+  with 0 whatever it finds.
+- Files that `check` finds in the search folders or the game count as found. To see what a packfile itself lacks, check
+  it with a settings file that names no folders (a file holding `{}`): stock files are then listed as missing too.
+  `cairn-cli check mymod.vpp --recursive --settings empty.json`
+  The names in tables are not checked then, as a note says; `inspect mymod.vpp --entry weapons.tbl --detail full` lists
+  the files a table names.
+
+### See which copy the game uses
+
+`resolve` says which packfile the game takes a file from, which copies that one hides and why, and what Cairn itself
+would show. Here two packfiles in `user_maps\multi` hold the same texture:
+
+```
+> cairn-cli resolve hazard_strip_00.tga
+name: hazard_strip_00.tga
+found: yes
+game:
+  file: hazard_strip_00.dds
+  archive: …/user_maps/multi/b_one.vpp
+…
+same: yes
+copies:
+  - file: hazard_strip_00.dds, archive: …/user_maps/multi/b_one.vpp, size: 2872, offset: 4096, usedByGame: yes
+  - file: hazard_strip_00.dds, archive: …/user_maps/multi/a_strip.vpp, size: 2872, offset: 4096, usedByGame: no, why: b_one.vpp is loaded later and replaces it
+…
+```
+
+The game found a `.dds` in place of the `.tga` asked for, as it does (see
+[How the game finds your files](#how-the-game-finds-your-files)). `same: no` means that the game and Cairn's previews use
+different copies, for example because yours is a loose file, which the game never loads. `alpinefaction.vpp` is looked at
+only when Alpine Faction's folder is given with `--search`.
+
+- **A mod's packfiles** in `mods\<name>` count only with `--mod <name>`, as the game loads them only when it is started
+  with `-mod <name>`. To see whether your mod's table is the one the game uses:
+  `cairn-cli resolve weapons.tbl --mod mymod`
+- **`found: no`** (exit code 1) means that nobody finds the file. **`found: unknown`** (exit code 4) means that no game
+  folder is known, so nothing can be said about the game's files; give one with `--game-dir`. Files in the search folders
+  are still shown.
+
+### Convert files from the command line
+
+`conversions` lists what a file converts to, with each target's options and their defaults. `convert` does it.
+
+```
+> cairn-cli conversions samples/atx/hazard_strip_00.tga
+dds: DDS texture (.dds) (loses detail)
+  format (choice): The pixel format. auto takes dxt1 for an opaque image, dxt1Alpha for cut-out alpha and dxt5 for smooth alpha. One of auto, dxt1, …
+…
+
+> cairn-cli convert samples/atx/hazard_strip_00.tga --to dds --out out
+Wrote …/out/hazard_strip_00.dds (2872 bytes)
+info     CLI010  hazard_strip_00.tga: Written as DXT1 (opaque), 64 x 64, 7 mip levels.
+1 file, 2872 bytes.
+```
+
+**Options** are a JSON object. Those you leave out keep the defaults; the choices the app remembers are not used.
+
+```
+> cairn-cli convert samples/atx/hazard_strip_00.tga --to dds --out small --options '{"format":"dxt5","mips":"none"}'
+```
+
+That is the quoting of a Bash shell. Windows PowerShell 5.1 drops plain quotes: write `'{\"mips\":\"none\"}'`. In the
+Command Prompt write `"{\"mips\":\"none\"}"`.
+
+**Many files at once.** Give a folder, packfile or archive and either `--filter <pattern>` or `--entries <name>`
+(repeated). All results go into one folder.
+
+```
+> cairn-cli convert samples/atx --filter * --to dds --out dds
+Converted hazard_strip_00.tga
+  Wrote …/dds/hazard_strip_00.dds (2872 bytes)
+…
+Skipped hazard_strip.atx: It converts to nothing in this build.
+10 converted, 4 skipped, 0 failed: 10 files, 26672 bytes.
+```
+
+(In Bash, quote the pattern: `'*'`.) If one file fails, nothing is written; `--keep-going` writes the others.
+
+**Other examples:**
+
+| Job | Command |
+|---|---|
+| A character to glTF, for Blender | `cairn-cli convert samples/rfa/sample_figure.v3c --to gltf --out blender` |
+| The glTF to a static mesh | `cairn-cli convert blender/sample_figure.gltf --to v3m --out prop` |
+| The glTF to brushes for the level editor | `cairn-cli convert blender/sample_figure.gltf --to rfg --out prop` |
+| All clips of a folder to glTF, on a character found in a search folder | `cairn-cli convert samples/rfa --filter *.rfa --to glb --out glb --search samples/rfa` |
+
+Red Faction II packfile groups, PlayStation 2 packfiles, `.peg` packs, Alpine Faction cache packs and the N-Gage archive
+work as the source too. For a Cube engine map outside its game's folder, name that game's install with `--install`.
+
+### Extract entries
+
+```
+> cairn-cli extract mod.vpp --filter *.dds --out extracted
+Wrote …/extracted/hazard_strip_00.dds (2872 bytes)
+…
+8 files, 22976 bytes.
+```
+
+An entry whose name is a path or a Windows device name is refused and reported, and the exit code is then 1; the other
+entries are written.
+
+### Change a table or animated texture
+
+`write` changes a `.tbl` or `.atx`. First `read` it: that gives line numbers and the file's SHA-256, which `write` needs
+as proof that you saw the current file.
+
+```
+> cairn-cli read mod/weapons.tbl --start 23 --count 3
+   23  $Fire Wait:              0.25
+   24  $Damage:                 18
+   25  $Lifetime:               1.5
+Lines 23-25 of 96. ANSI (Windows-1252), CRLF.
+SHA-256 9c082ab6…
+
+> cairn-cli write mod/weapons.tbl --if-hash 9c082ab6… --edits '[{"start":24,"count":1,"lines":["$Damage:                 20"]}]'
+Changed …/mod/weapons.tbl (3140 bytes).
+The original is in …/1-weapons.tbl
+Note: Tables: names of files and of entries in other tables were not checked, because there is no game folder and no search folder. …
+Findings before: errors 0, warnings 0, info 0; after: errors 0, warnings 0, info 0.
+SHA-256 2c46aae2…
+```
+
+- With `--dry-run` it shows the lines that would change and writes nothing.
+- The new text is checked first. When it adds an error, nothing is written:
+
+```
+Error: The new text adds 2 errors. Nothing was written. Correct it, or add --allow-errors. TBL108 (line 7): $Damage: is required here but missing. TBL103 (line 24): $Damag: is not a field the game reads in this entry. Did you mean $Damage:?
+```
+
+- `--text-file <file>` gives the whole new text instead, from a UTF-8 file. It also makes a new `.tbl` or `.atx`.
+- `schema weapons` shows the sections and fields the game reads in `weapons.tbl`; `schema weapons --filter $Damage:`
+  one field.
+- The file keeps its encoding and line endings.
+- Keep the table's real file name. The checks go by it, so in a copy called `weapons_new.tbl` the fields are not checked,
+  and only a note says so.
+- In Windows PowerShell 5.1, `--edits` needs `\"` for each quote and `\u0020` for each space inside; for more than a word
+  or two `--text-file` is easier.
+
+A file inside a packfile is not changed in place: `extract` it, change the copy, and `pack` it again.
+
+### Apply repairs
+
+`fix` makes the repairs that `check` offers and that need no choice, for tables, animated textures, clips, meshes and
+effects. Name a repair by its id, or all of a rule by its code.
+
+```
+> cairn-cli fix broken_example.atx --if-hash 6048a299… --fix ATX005@broken_example.atx:16:10/0
+Changed …/broken_example.atx (1158 bytes).
+The original is in …/2-broken_example.atx
+Fixed ATX005@broken_example.atx:16:10/0: Replace with "888_rgb"
+…
+Findings before: errors 4, warnings 8, info 2; after: errors 3, warnings 8, info 2.
+SHA-256 23347371…
+```
+
+`--codes ATX006,ATX021` repairs every finding of those rules. A finding with several repairs needs `--fix` with the one
+you want. `fix` checks the file again after each repair and writes nothing when a repair does not remove its problem or
+adds an error.
+
+### Build or change a packfile
+
+`pack` makes a `.vpp` from files and folders. The packfile is checked first, and refused when it has an error.
+
+```
+> cairn-cli pack --out mod.vpp --add out/strip --add samples/rfa/sample_figure.v3c --add samples/rfa/sample_figure.tga
+Created …/mod.vpp (10 entries, 69632 bytes).
+Added hazard_strip_00.dds (2872 bytes) from …/out/strip/hazard_strip_00.dds
+…
+SHA-256 7336719c…
+```
+
+To change one, give the same file to `--base` and `--out`, with its SHA-256 (from `check` or `inspect`):
+
+```
+> cairn-cli pack --out mod.vpp --base mod.vpp --add mod/weapons.tbl --clash replace --if-hash 7336719c…
+Changed …/mod.vpp (11 entries, 73728 bytes).
+The original is in …/4-mod.vpp
+Added weapons.tbl (3140 bytes) from …/mod/weapons.tbl
+Kept hazard_strip_00.dds, …
+SHA-256 4a6537a7…
+```
+
+- `--clash` says what happens when a name is there already: `fail` (the default), `replace` or `keep`.
+- `--remove <name>` leaves an entry of the base out.
+- Without `--base`, an existing `--out` is replaced by a packfile that holds only what you add.
+- A folder is added with its sub-folders, but only the file names are kept: a packfile has no folders.
+
+### Options for every command
+
+| Option | What it does |
+|---|---|
+| `--json` | Prints one JSON object on standard output and nothing else (see [the JSON shapes](REFERENCE.md#command-line-output)). |
+| `--max-chars <n>` | The most characters to print, 24,000 unless given. Longer lists are cut, and the output says so and how to narrow the result. `help` is never cut. |
+| `--verbose` | The technical details of a failure, on standard error. |
+
+Commands that look up assets also take:
+
+| Option | What it does |
+|---|---|
+| `--game-dir <folder>` | The Red Faction folder, in place of the one in the settings. |
+| `--mod <name>` | Looks files up as when the game is started with `-mod <name>`: the packfiles in `mods\<name>` of the game folder count too. |
+| `--search <folder>` | A search folder (may be repeated). Those given replace the settings' search folders. |
+| `--settings <file>` | Another settings file in place of the app's own. The game folder is then not looked for on this computer. |
+| `--install <folder>` | The source game's install, for Cube engine maps (may be repeated). |
+
+Some commands also take:
+
+| Option | What it does |
+|---|---|
+| `--backup-dir <folder>` | For `write`, `fix` and `pack`: where originals are kept, in place of `%LOCALAPPDATA%\Cairn\cli-backups`. |
+| `--codepage <number>` | For `read`, `inspect`, `check`, `write` and `fix`: the code page of an `.atx` that is not UTF-8, such as 1251. Without it, the one of this computer's regional settings. |
+
+### How cairn-cli protects your files
+
+There is no undo on the command line, so every write is guarded:
+
+- **Proof that you saw the file.** `write`, `fix` and `pack` change an existing file only with `--if-hash` and its
+  current SHA-256. If the file changed since, nothing is written. `--force` skips this.
+- **A copy first.** The original goes into the backup folder as `<number>-<name>`, and the result names it. Cairn never
+  deletes these copies; to undo a change, copy one back.
+- **No replaced files by accident.** `convert` and `extract` write nothing when one of their files exists already, unless
+  you add `--overwrite`. The file being converted is never overwritten.
+- **Not in the game's folder.** Nothing is written inside a Red Faction install, except under `user_maps`. `mods` and
+  `client_mods` are refused too: write the packfile elsewhere and copy it there yourself. Any folder that holds `RF.exe`
+  or `tables.vpp` counts as an install, so do not keep a copy of `tables.vpp` in your work folder.
+- **Checked before writing.** `write` refuses text that adds an error (`--allow-errors` overrides it), `fix` a repair that
+  adds one, and `pack` a packfile the game could not use.
+- **Whole files only.** A new file replaces the old one in one step once it is complete.
+- **Read-only formats stay read-only.** No command writes levels (`.rfl`), or the formats of Red Faction II, the
+  PlayStation 2 and N-Gage versions, or the Cube engine games.
+- **A size limit.** `convert` stops above 1 GiB of output and `extract` above 4 GiB, unless `--max-output-bytes` says
+  otherwise.
+- **Try it first.** `--dry-run` does all the work and all the checks, reports what would happen, and writes nothing.
+
+### Limitations (command line)
+
+- Levels and group files are inspected and converted, but Cairn has no rules for them: `check` only says to use
+  `glacier-cli lint`.
+- `check` has no rules for glTF and OBJ files and only says so; convert them and check the result.
+- Text is changed only in `.tbl` and `.atx` files.
+- A packfile inside a packfile must be extracted before its entries can be used.
+- Editing poses, retargeting, painting glyphs and everything else that needs a person's eye is in the app only.
+
 ## Troubleshooting and FAQ
 
 ### Game folder and libraries
@@ -2965,6 +3304,7 @@ the splitters to resize; sizes are remembered.
 | Crash log | `%LOCALAPPDATA%\Cairn\crash.log` |
 | Caches | `%LOCALAPPDATA%\Cairn` |
 | Packfile work copies | `%LOCALAPPDATA%\Cairn\work` (or the folder set in **Settings › Packfiles**), deleted when the packfile closes |
+| Originals of files `cairn-cli` changed | `%LOCALAPPDATA%\Cairn\cli-backups` (or `--backup-dir`), never deleted by Cairn |
 
 To start over with default settings, close Cairn and delete `settings.json`; the next start sets everything up
 again.

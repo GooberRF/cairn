@@ -22,6 +22,7 @@ public sealed record VppArchiveStamp(long Length, DateTime LastWriteUtc)
 public sealed class VppPackage
 {
     private Dictionary<string, int>? _index;
+    private Dictionary<string, List<int>>? _named;
 
     /// <summary>Creates a package from parts. <paramref name="path"/> is null for a packfile that was never saved.</summary>
     public VppPackage(string? path, ImmutableArray<VppItem> items, VppArchiveStamp? stamp = null)
@@ -69,17 +70,60 @@ public sealed class VppPackage
     /// <summary>Entry count of the directory on disk when the package was read.</summary>
     public int OriginalCount { get; init; }
 
-    /// <summary>Finds an entry by name (ignoring case); -1 when absent.</summary>
+    /// <summary>
+    /// Finds an entry by name (ignoring case); -1 when absent. Of a packfile's entries with one name it is the last, the one
+    /// the game uses; of a read-only archive's (<see cref="IsReadOnly"/>) the first.
+    /// </summary>
     public int IndexOf(string name)
     {
         var index = _index;
         if (index is null)
         {
             index = new Dictionary<string, int>(Items.Length, Editing.VppNames.Comparer);
-            for (int i = 0; i < Items.Length; i++) index.TryAdd(Items[i].Name, i);
+            for (int i = 0; i < Items.Length; i++)
+            {
+                // of a packfile's entries with one name the game uses the last (VPP005); of an archive that is only read, the first counts
+                if (IsReadOnly) index.TryAdd(Items[i].Name, i);
+                else index[Items[i].Name] = i;
+            }
             _index = index;
         }
         return index.TryGetValue(name, out int at) ? at : -1;
+    }
+
+    /// <summary>
+    /// Finds an entry taken from this package or an earlier snapshot of it (a selected row); -1 when it is gone. A name can
+    /// be there twice, so the name alone counts only where a single entry has it.
+    /// </summary>
+    public int IndexOf(VppItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var named = Named(item.Name);
+        int at = named.FindIndex(i => ReferenceEquals(Items[i], item));
+        if (at < 0) at = named.Count == 1 ? 0 : named.FindIndex(i => Items[i] == item);
+        return at < 0 ? -1 : named[at];
+    }
+
+    /// <summary>
+    /// The entry that <paramref name="item"/> of the snapshot <paramref name="before"/> is in this one: the item itself, or
+    /// (a save and a replacement make new items) the one in its place among as many entries of its name. When the number
+    /// changed, the one of its name if it was the only one; else null.
+    /// </summary>
+    public VppItem? SameEntry(VppPackage before, VppItem item)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(item);
+        List<int> old = before.Named(item.Name), now = Named(item.Name);
+        if (now.Exists(i => ReferenceEquals(Items[i], item))) return item;
+        int place = old.FindIndex(i => ReferenceEquals(before.Items[i], item));
+        return place >= 0 && old.Count == now.Count ? Items[now[place]] : old.Count <= 1 ? Find(item.Name) : null;
+    }
+
+    /// <summary>The positions of the entries with this name (ignoring case), in order.</summary>
+    private List<int> Named(string name)
+    {
+        _named ??= Enumerable.Range(0, Items.Length).GroupBy(i => Items[i].Name, Editing.VppNames.Comparer).ToDictionary(g => g.Key, g => g.ToList(), Editing.VppNames.Comparer);
+        return _named.GetValueOrDefault(name) ?? [];
     }
 
     /// <summary>True when an entry has this name (ignoring case).</summary>
@@ -122,9 +166,27 @@ public sealed class VppPackage
     {
         string full = System.IO.Path.GetFullPath(path);
         using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096);
-        var stamp = VppArchiveStamp.Of(full);
-        var archive = VppArchive.Read(stream, full);
-        var names = ReadRawNames(stream, archive.Entries.Count, full);
+        return Read(stream, full, full, VppArchiveStamp.Of(full), e => new ArchiveSource(full, e.Offset, e.Size));
+    }
+
+    /// <summary>
+    /// The same for a packfile stored inside another. It has no <see cref="Path"/>, so it is looked at and never saved in place.
+    /// </summary>
+    /// <param name="open">Opens the packfile's data as a stream that can seek.</param>
+    /// <param name="name">What messages call it.</param>
+    /// <param name="length">Its size in bytes.</param>
+    /// <exception cref="AssetFormatException">It is not a readable RF1 packfile.</exception>
+    public static VppPackage OpenInside(Func<Stream> open, string name, long length)
+    {
+        ArgumentNullException.ThrowIfNull(open);
+        using var stream = open();
+        return Read(stream, name, null, new VppArchiveStamp(length, default), e => new NestedSource(open, name, e.Offset, e.Size));
+    }
+
+    private static VppPackage Read(Stream stream, string shownAs, string? path, VppArchiveStamp stamp, Func<VppEntry, VppSource> source)
+    {
+        var archive = VppArchive.Read(stream, shownAs);
+        var names = ReadRawNames(stream, archive.Entries.Count, shownAs);
         stream.Position = 12;
         var sizeField = new byte[4];
         stream.ReadExactly(sizeField);
@@ -133,14 +195,14 @@ public sealed class VppPackage
         {
             var entry = archive.Entries[i];
             string name = names[i];
-            items.Add(new VppItem(name, new ArchiveSource(full, entry.Offset, entry.Size), VppItemState.Original)
+            items.Add(new VppItem(name, source(entry), VppItemState.Original)
             {
                 OriginalName = name,
                 OriginalIndex = i,
             });
         }
         int count = items.Count;
-        return new VppPackage(full, items.MoveToImmutable(), stamp)
+        return new VppPackage(path, items.MoveToImmutable(), stamp)
         {
             OriginalCount = count,
             HeaderArchiveSize = BitConverter.ToUInt32(sizeField),

@@ -11,7 +11,8 @@ Read the guide for how to do things; come here when you need the exact meaning o
     [Coming from the Workbenches](#coming-from-the-workbenches)
 - [Animated textures (ATX)](#animated-textures-atx)
   - [ATX frames list and menus](#atx-frames-list-and-menus) ·
-    [ATX preview, source editor and problems](#atx-preview-source-editor-and-problems) · [ATX settings](#atx-settings)
+    [ATX preview, source editor and problems](#atx-preview-source-editor-and-problems) ·
+    [Animated texture problem codes](#animated-texture-problem-codes) · [ATX settings](#atx-settings)
 - [Animations and meshes](#animations-and-meshes)
   - [Clip and mesh concepts](#clip-and-mesh-concepts) · [Clip and mesh tabs](#clip-and-mesh-tabs) ·
     [New Clip dialog](#new-clip-dialog) · [Animations library](#animations-library) ·
@@ -55,7 +56,8 @@ Read the guide for how to do things; come here when you need the exact meaning o
   - [Tables Cairn knows](#tables-cairn-knows) · [Table menus and shortcuts](#table-menus-and-shortcuts) ·
     [Table panels, status bar and settings](#table-panels-status-bar-and-settings) ·
     [How the game reads tables](#how-the-game-reads-tables) ·
-    [Where the game accepts a table](#where-the-game-accepts-a-table)
+    [Where the game accepts a table](#where-the-game-accepts-a-table) ·
+    [Table problem codes](#table-problem-codes)
 - [Fonts (VF)](#fonts-vf)
   - [Font toolbar and menu](#font-toolbar-and-menu) · [Font facts and status bar](#font-facts-and-status-bar) ·
     [Font pixel formats](#font-pixel-formats) · [How the game spaces text](#how-the-game-spaces-text) ·
@@ -77,6 +79,12 @@ Read the guide for how to do things; come here when you need the exact meaning o
     [Cube engine maps](#cube-engine-maps) ·
     [Level conversion report codes](#level-conversion-report-codes) ·
     [Levels and groups settings](#levels-and-groups-settings)
+- [Command-line reference](#command-line-reference)
+  - [Command-line exit codes](#command-line-exit-codes) · [Command-line output](#command-line-output) ·
+    [Findings and their ids](#findings-and-their-ids) · [Line edits for write](#line-edits-for-write) ·
+    [How convert and extract name files](#how-convert-and-extract-name-files) ·
+    [What pack refuses](#what-pack-refuses) · [Text encodings of tables and ATX](#text-encodings-of-tables-and-atx) ·
+    [Command-line problem codes](#command-line-problem-codes)
 
 ## Window and settings
 
@@ -124,8 +132,14 @@ packfiles (see [How the game finds your files](USAGE.md#how-the-game-finds-your-
 
 1. the open file's own folder, or for a file inside a packfile, that packfile;
 2. the search folders, in their order: loose files first, then any `.vpp` directly in the folder;
-3. the game folder: its root `.vpp` archives, then `user_maps\textures`, `user_maps\projects`, `user_maps\single` and
-   `user_maps\multi` (loose files and packfiles).
+3. the packfiles the game loads from its own folder;
+4. loose files in `user_maps\textures`, `user_maps\projects`, `user_maps\single` and `user_maps\multi`;
+5. the packfiles the game loads from `user_maps\projects`, `user_maps\single` and `user_maps\multi`;
+6. packfiles in these folders that the game does not load, such as a renamed copy of a stock packfile.
+
+When several of the game's packfiles hold the name, Cairn finds the copy the game uses: the last one loaded, without
+letting `user_maps` replace the game's own files (the launcher option that allows it is taken as off). When one packfile
+holds the name twice, the last entry counts. Cairn does not look in `client_mods` or `mods`.
 
 A texture name also finds the other formats the game would take in its place: `.atx`, `.dds`, `.png`, `.jpg`,
 `.jpeg`, `.vbm`, `.tga`, `.pcx` (in that order of preference). Clip names written `.mvf` find the `.rfa`; mesh names written
@@ -163,6 +177,7 @@ asks first and acts at once.
 | Crash log | `%LOCALAPPDATA%\Cairn\crash.log` |
 | Caches (such as the library index) | `%LOCALAPPDATA%\Cairn` |
 | Packfile work copies | `%LOCALAPPDATA%\Cairn\work`, or the folder on the **Packfiles** settings page; one sub-folder per open packfile, deleted when it closes |
+| Originals of files `cairn-cli` changed | `%LOCALAPPDATA%\Cairn\cli-backups`, or the folder of `--backup-dir`; never deleted by Cairn |
 
 If a second copy of Cairn runs (when opening a file could not reach the first), both use the same recovery folder.
 
@@ -220,6 +235,40 @@ how to fix it; most have a one-click fix. A file with errors asks once before it
 game's packfiles and its `user_maps\textures`, `user_maps\projects`, `user_maps\single` and `user_maps\multi` folders.
 
 **Help.** **Help › Animated textures › ATX format reference** documents every keyword.
+
+### Animated texture problem codes
+
+| Code | Kind | Problem | What to do |
+|---|---|---|---|
+| ATX001 | Error | The file is not valid TOML, so the game refuses to load the texture. | Look for a missing quote or `=`, or a key written twice in one section. |
+| ATX002 | Error | There are no frames. | Add at least one `[[frame]]` section with a `file = "name.tga"` line. |
+| ATX003 | Error | A frame names no image. | Give every `[[frame]]` a `file` line. |
+| ATX004 | Error | A frame points at another `.atx`. | Point it at an image file. |
+| ATX005 | Error | An unknown pixel format. | Use one the message lists, or remove the line to keep the frames' own format. |
+| ATX006 | Error | An unknown surface material. | Use one the message lists. |
+| ATX007 | Error / Warning | A section written in the wrong form: a wrong header is ignored (warning), a wrong frame list stops the texture from loading (error). | Write one `[header]` section, and each frame as its own `[[frame]]` section. |
+| ATX010 | Warning | A frame's image was not found. | Put it next to the `.atx` or in a search folder. The game cannot load the texture until it finds every frame. |
+| ATX011 | Error | A frame differs from frame 0 in width, height, pixel format or mip count (a warning when that is not certain). | Export every frame with the same settings. |
+| ATX012 | Warning | The alpha mask was not found. | Put it next to the `.atx` or in a search folder. |
+| ATX013 | Error | The alpha mask does not have the size and mip levels of frame 0 (a warning when that is not certain). | Export it to match. |
+| ATX014 | Error | The alpha mask is not 8-bit. | Export it as an 8-bit greyscale or paletted TGA or VBM. |
+| ATX015 | Error | `format` or `alpha_mask` on frames the game cannot transform. | Remove the line, or export the frames as uncompressed images. |
+| ATX016 | Warning | An image cannot be read. | Export it again. |
+| ATX020 | Warning | A value of the wrong type. | Write it as the message says. |
+| ATX021 | Warning | A frame time below 1 ms; the game uses 1 ms. | Use 1 or more; 50 to 150 suits most animated textures. |
+| ATX022 | Warning | An unknown animation mode; the game falls back to Static. | 0 Static, 1 Ping-Pong, 2 Loop, 3 Play Once. |
+| ATX023 | Warning | An unknown setting, which the game ignores. | Correct the name or remove the line. |
+| ATX024 | Warning | A setting or section outside the format, which the game ignores. | Remove it, or move it into `[header]`. |
+| ATX026 | Warning | An image name with a folder in it. | Use only the file name. |
+| ATX027 | Warning | A name longer than the game keeps. | Rename the file to 31 characters or fewer, and update the frames. |
+| ATX028 | Warning | An image type the game does not load. | Use one the message lists. |
+| ATX030 | Info | `initially_on` on a Static texture. | Remove the line, or choose another mode. |
+| ATX031 | Info | An animation of a single frame. | Add frames, or set the mode to Static. |
+| ATX033 | Info | A frame time that repeats the texture's. | Remove the line. |
+| ATX034 | Info | A material that repeats the texture's. | Remove the line. |
+| ATX035 | Info | An alpha mask makes the game use a format with transparency. | Nothing; it can take more memory. |
+| ATX036 | Info | An alpha mask reduced to on or off by the 1555 format. | Use 4444 or 8888 for soft edges. |
+| ATX037 | Info | An empty value, which counts as not set. | Remove the line or fill it in. |
 
 ### ATX settings
 
@@ -1149,12 +1198,14 @@ the window open with the files written and any texture that was not found.
 #### Import Mesh from OBJ
 
 **File › Import › Mesh from OBJ…** (also **Convert to** on an `.obj` packfile entry, which finds the `.mtl` in the same
-packfile). The `.mtl` the file names is read from beside it.
+packfile). The `.mtl` the file names is read from the `.obj`'s own folder or one below it; when it names a place
+elsewhere, a file of that name beside the `.obj` is taken.
 
 - **BUILD**: **Static mesh (.v3m)**, or **Character (.v3c)** with **Use the skeleton, spheres and prop points of** an
   open character mesh (every vertex follows its nearest bone, MI025); without one the mesh has no skeleton.
 - **CAIRN METADATA**: **Restore from Cairn's metadata lines** (shown for a file Cairn exported): submeshes, LODs,
-  render flags, double-sided faces, material properties, LOD distances and prop points come back.
+  render flags, double-sided faces, material properties, LOD distances and prop points come back. Prop points that
+  were on bones are left out, as an OBJ holds no bones; with a character's skeleton, its own prop points are used.
 - **OPTIONS**: **Scale** (1 keeps the size; 0.01 for centimetres, 0.0254 for inches); **The file is Z-up** (off for
   Blender, Maya and 3ds Max's default export, which write Y-up); **Texture names**: **Name them .tga (recommended)** or
   **Keep the .mtl's names**; **LOD distances** for objects named `_LOD0`, `_LOD1`, `_LOD2`.
@@ -1505,12 +1556,12 @@ Shown in the **PRE-FLIGHT** list of **Import Mesh from OBJ**, beside the glTF co
 | Code | Kind | Finding | What to do |
 |---|---|---|---|
 | MI020 | Warning / Info | Lines, points, curves or other statements were ignored; vertex colours were dropped. | Nothing: only faces are geometry the game draws. |
-| MI021 | Warning | The material library (`.mtl`) was not found or could not be read; texture names come from the material names. | Keep the `.mtl` beside the `.obj` under the name its `mtllib` line gives. |
+| MI021 | Warning | The material library (`.mtl`) was not found or could not be read; texture names come from the material names. Also reported when an OBJ becomes a group file. | Keep the `.mtl` beside the `.obj` under the name its `mtllib` line gives. |
 | MI022 | Info | A material has no texture map (its name is used), or faces have no material (they get `default.tga`). | Set a diffuse image (`map_Kd`) on each material in your 3D tool. |
 | MI023 | Info | Polygons with more than three corners were triangulated. | Triangulate in your 3D tool first to control how they split. |
 | MI024 | Info | Triangles with no area were kept; they draw nothing. | Merge vertices by distance in your 3D tool. |
 | MI025 | Warning | OBJ has no bone weights: every vertex follows the nearest bone of the kept skeleton. | For real skinning, weight the mesh in your 3D tool and import glTF. |
-| MI026 | Info / Warning | Cairn's metadata lines restored the mesh, or some were damaged and ignored. A file exported with one LOD also leaves out the materials only the other LODs use. | Nothing, or export from Cairn again. |
+| MI026 | Info / Warning | Cairn's metadata lines restored the mesh, or some were damaged and ignored. A file exported with one LOD also leaves out the materials only the other LODs use, and a mesh without bones the prop points that were on bones (a warning). | Nothing, or export from Cairn again. To keep prop points on bones, use a character's skeleton. |
 | MI027 | Info | The file was read as Z-up, or scaled. | Nothing; it confirms the options. |
 | MI028 | Warning | A character has more than one submesh; the game keeps only the last. | Join the objects before exporting, or merge them with the fix of V3C028 after importing. |
 
@@ -1784,6 +1835,35 @@ as information, since they may be bones or props outside the effect); timing tha
 frame that does not match the longest object; duplicate or empty names; particle systems naming spacewarps that do not
 exist; unused materials. Double-click an entry (or press **Enter**) to select what it refers to; **Fix** applies a
 quick fix as one undo step.
+
+| Code | Kind | Problem | What to do |
+|---|---|---|---|
+| VFX001 | Error | A version the game does not load (it loads 0x30000 to 0x40006). | Export the effect again. |
+| VFX002 | Error | A version from 0x40000 to 0x40004, which the game refuses. | Save the file as version 0x40006. |
+| VFX003 | Info | An older version, which the game loads and Cairn does not edit. | Convert it to edit it. |
+| VFX004 | Error | A face uses a face-vertex record its mesh does not have; the game crashes. | Export the mesh again. |
+| VFX005 | Error | A face or record names a vertex the mesh does not have; the game crashes. | Export the mesh again. |
+| VFX006 | Error | A face's material is not one of its mesh's slots. | Choose an existing slot. |
+| VFX007 | Error | A mesh's slot names a material that does not exist. | Choose an existing material. |
+| VFX008 | Error | A particle system names a material that does not exist. | Choose an existing material. |
+| VFX009 | Warning | A texture was not found. | Add it, correct the name, or check the search folders. |
+| VFX010 | Info | A name the game replaces with the texture of the object the effect is on. | Nothing. |
+| VFX011 | Warning | A texture that is not `.tga` or `.vbm`. | Use one of those: the game looks the name up as written. |
+| VFX012 | Info | A parent that is not in the file; it may be a bone or prop point outside it. | Nothing; it has no effect on playback. |
+| VFX013 | Warning | A mesh's frame count does not match its start, end and frame rate. | Correct it: the game plays the stored count. |
+| VFX014 | Warning | A mesh starts after the effect ends and is never drawn. | Move it earlier or extend the end frame. |
+| VFX015 | Info | The end frame is not that of the longest object. | Check that the effect stops or loops where it should. |
+| VFX016 | Warning | An empty or repeated object name. | Give every object its own name. |
+| VFX017 | Warning | A particle system names a spacewarp that is not in the file. | Correct the name. |
+| VFX018 | Info | A particle value outside the range of the stock effects. | Try it in the game. |
+| VFX019 | Info | A material nothing uses. | Remove it. |
+| VFX020 | Info | A feature no stock effect uses. | Try it in the game; the preview may be approximate. |
+| VFX021 | Error | A value that is not a finite number. | Export the effect again. |
+| VFX022 | Warning | Faces with no area. | Remove them in the modelling tool. |
+| VFX023 | Warning | A mesh without vertices or faces. | Remove it or export it again. |
+| RFE001 | Info | A part of a Red Faction II effect was converted exactly. | Nothing. |
+| RFE002 | Info | A part of a Red Faction II effect was approximated. | Compare the converted effect with what the message says. |
+| RFE003 | Info | A part of a Red Faction II effect was left out: Red Faction has nothing for it. | Nothing. |
 
 ### Red Faction II effects
 
@@ -2451,6 +2531,43 @@ These are the game's rules; Cairn checks them so you find out before the game do
   loads from any of these folders.
 - With a language other than English, Alpine Faction reads `localized_credits.tbl`, `localized_endgame.tbl` and
   `localized_strings.tbl` instead of the plain names.
+
+### Table problem codes
+
+| Code | Kind | Problem | What to do |
+|---|---|---|---|
+| TBL001 | Error | A string without a closing quote. | Add a `"` at its end. |
+| TBL002 | Error | A block comment without `*/`: the rest of the file is commented out. | Add `*/` where the comment should end. |
+| TBL003 | Error | A bracket that is not closed, or brackets nested deeper than any table needs. | Add the closing bracket. |
+| TBL004 | Error | A closing bracket with nothing to close. | Remove it or add the opening bracket. |
+| TBL005 | Error | A section without `#End`: the game stops reading there. | Add `#End` after its last entry. |
+| TBL006 | Warning | `#End` outside a section. | Remove it, or add the section header it was meant to close. |
+| TBL007 | Warning | A field name without its colon. | Field names end with `:`, for example `$Name:`. |
+| TBL008 | Error | Text outside any field. Unusual Unicode spaces count as text. | Put it after a field name, or make it a `//` comment. |
+| TBL009 | Error | A `//` comment ended by a line break without a carriage return: the lines after it are commented out too. | Use CRLF line endings. |
+| TBL010 | Error | A UTF-8 byte-order mark: the game stops at it. | Save the file without it. |
+| TBL101 | Error | An unknown section. | Correct the name or remove the section. |
+| TBL102 | Error | A required section is missing. | Add it. |
+| TBL103 | Error | A field the game does not read here: it stops with an error. | Correct the name or remove the field. |
+| TBL104 | Error | A field out of the order the game reads. | Move it to its place. |
+| TBL105 | Error | A value of the wrong type. | Write the kind of value the message names. |
+| TBL106 | Warning | A value out of range. | Use one within the range the message gives. |
+| TBL107 | Warning | A value the field does not accept. | Use one it accepts. |
+| TBL108 | Error | A required field is missing. | Add it at its place in the entry. |
+| TBL109 | Info | Two entries with one name; only one is used. | Rename or remove one. |
+| TBL110 | Error | A field repeated: the game stops at the second one. | Remove the extra one. |
+| TBL111 | Error | A field without a value. | Write one. |
+| TBL112 | Info | More entries than the game keeps; the rest are ignored. | Remove some. |
+| TBL113 | Info | Characters after a value that the game skips. | Remove them. |
+| TBL114 | Error | A repeat count that does not match the lines after it. | Make the two agree. |
+| TBL115 | Error | Text longer than the game takes. | Shorten it. |
+| TBL116 | Error | Too many items in a list: they overwrite other memory in the game. | Remove some. |
+| TBL117 | Error | A field the game does not read because another value rules it out: it stops with an error. | Remove it, or change the value it depends on. |
+| TBL118 | Warning | A field the game skips, with the rest of the entry, because another value rules it out. | Remove it, or change the value it depends on. |
+| TBL119 | Error | A row with the wrong number of values, which shifts every row after it. | Give it the number the message states. |
+| TBL120 | Warning | An option value Alpine Faction cannot read as written, and ignores. | Write the name and value exactly as the option expects. |
+| TBL201 | Warning | A file was not found (information when the stock table names it too). | Check the spelling, or add the file to a search folder or packfile. |
+| TBL202 | Warning | A name that no entry of its table defines (information when the stock table names it too). | Use the name of an entry. |
 
 ## Fonts (VF)
 
@@ -3395,3 +3512,165 @@ Every conversion ends with a report: the files written, the counts, and each fin
 The Convert window remembers its other choices (format, geometry, faces, objects, format options, Red Faction II
 options, Red Faction for N-Gage options, the Cube engine options with a scale for each game and whether the name prefix
 was cleared, and the brush kind and LOD for meshes).
+
+## Command-line reference
+
+Walk-through: [Command line (cairn-cli)](USAGE.md#command-line-cairn-cli). `cairn-cli help <command>` lists every
+argument; `cairn-cli help --json` gives all commands and arguments as data.
+
+### Command-line exit codes
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Success. `check` also ends with 0 when it finds problems, unless `--fail-on` is given, and for a format Cairn knows but has no checks for. |
+| 1 | The command ran and failed: a result with errors was refused, a file cannot be converted or is of no known format, a filter matches nothing, `resolve` found no file, or an entry was not extracted. |
+| 2 | A wrong command line: an unknown command, option, target or rule code, or a value that does not fit. |
+| 4 | A file could not be read or written: it does not exist, exists already, has changed since its SHA-256 was taken, was changed without `--if-hash`, or is in the game's folder. Also when the game folder is needed and not known: `resolve` finds nothing without one, and `--mod` needs one that has the mod. A file or folder given with `--settings`, `--game-dir`, `--search` or `--install` that does not exist ends every command so, before any file is looked at. |
+| 5 | `check --fail-on` found a problem at or above that severity. |
+
+A batch of `convert` ends with 0 when no file failed, 4 when every failure was a file error, else 1. Skipped files do
+not count as failed.
+
+### Command-line output
+
+- **Text** goes to standard output and errors to standard error. **With `--json`** standard output holds one JSON object
+  and nothing else, also for an error: `{"error":{"exitCode":4,"message":"…"}}`. A refused `write`, `fix`, `convert` or
+  `pack` can have more fields beside `error`, such as the errors a new text would add (`added`) or the names that clash
+  (`clashes`).
+- **JSON is plain ASCII** (other characters as `\u2014`), paths use `/`, and numbers and dates look the same on every
+  computer.
+- **The output budget.** `--max-chars` (24,000 unless given, from 1,000 to 10,000,000) limits the output. Only lists are
+  cut, at their end, so the JSON stays valid; `notes` go before `findings`, and problems are sorted worst first, so the
+  least important go first. A cut
+  result has `truncated: true`, `cut` (what was kept, such as `findings: 2 of 34 kept`) and `hint` (which argument
+  narrows it); a cut `list` also has `next` (the `--offset` to go on with). `total` and `counts` also cover what was cut.
+- **`check`**: `path`, `sha256` (of a single file), `files`, `counts`, `total`, `findings`, `notes` (what could not be
+  checked) and `notChecked` (files without rules). `counts` covers all problems that match `--codes`; `--min-severity`
+  only shortens the list.
+- **`write` and `fix`**: `changed`, `created`, `dryRun`, `sha256` (of the file on disk now, for the next `--if-hash`),
+  `sha256Before`, `backup`, `before` and `after` (counts), `added` and `removed` (problems), `notes` (as in `check`),
+  for text `diff`, `encoding` and `newLine`; `fix` also `applied` and `notApplied`.
+- **`resolve`**: `found`, `game` and `cairn` (the copy each uses), `same`, `copies` (each with `usedByGame`, and `why` when
+  the game does not use it), `notes`, `gameLoadOrder`, `cairnSearchOrder`, and for a level's file `level` with `hidden`.
+  `found`, `same`, `usedByGame` and `hidden` are `true`, `false`, or the text `"unknown"` when no game folder is known.
+- **`convert` and `extract`**: `files` (each `path`, `bytes`, `replaces`), `findings`, `total`, `bytes`. A batch has
+  `results` instead, each with a `status`: `converted`, `skipped`, `failed` or `notWritten`, and a `reason`.
+  `resultErrors` counts the findings that are errors in the file `convert` made; it is left out when there are none, and
+  does not change the exit code.
+- **`rules`**: `rules`, each with `code`, `formats` (every format that reports it, by the `id` that `info` gives),
+  `severity`, `title` and `help`.
+- **`info`**: `formats` has one row for the extensions of a format that allow the same (`can`), so an `id` can come twice.
+- **`pack`**: `entries`, `added`, `replaced`, `removed`, `kept`, `leftOut`, `findings`, `sha256`, `backup`.
+
+### Findings and their ids
+
+A problem has the same shape for every format. What does not apply is left out.
+
+```json
+{
+  "id": "ATX005@broken_example.atx:16:10",
+  "code": "ATX005",
+  "severity": "error",
+  "message": "\"888_rgba\" is not a pixel format the game knows, so it will refuse to load this texture. Did you mean \"888_rgb\"?",
+  "help": "Valid formats are: 565, 565_rgb, …",
+  "file": "broken_example.atx",
+  "location": { "line": 16, "column": 10 },
+  "fixes": [ { "id": "ATX005@broken_example.atx:16:10/0", "title": "Replace with \"888_rgb\"" } ]
+}
+```
+
+- **`severity`** is `error`, `warning` or `info`.
+- **`location`** depends on the format: `line` and `column` for text, `bone`, `track` and `key` for clips, `node` for
+  meshes, `section`, `material` and `face` for effects, `glyph` for fonts, `entry` for packfiles.
+- **`archive`** is the packfile that holds the file, when there is one.
+- **`manual`** lists what a person has to do, such as `Locate the missing file: rock02.tga`.
+- **`id`** is the code, the file's name and the place; a second problem of the same kind at the same place ends in `#2`.
+  When a folder is checked, the path below it stands in place of the name: `ATX005@atx/broken_example.atx:16:10`. `fix`
+  takes both forms.
+- **A repair's id** is the problem's id with `/0`, `/1` and so on. `fix --fix` takes it, or the problem's own id when it
+  has one repair.
+- Ids belong to the file as it was checked. After any change, check again.
+- When `convert` makes a mesh from glTF or OBJ, the problems of that mesh carry the new file's name, so `fix` on the new
+  file takes their ids. What `convert` says about the conversion itself names the source.
+
+### Line edits for write
+
+`write --edits` takes a JSON array:
+
+```json
+[ { "start": 12, "count": 2, "lines": ["first new line", "second new line", "third"] } ]
+```
+
+- The `count` lines from line `start` become `lines`, of any number. `count: 0` puts them in before `start`; one past the
+  last line adds at the end. Without `lines`, the old lines are deleted.
+- Every number is a line as `read` shows it, before any of the edits. Edits may not overlap.
+- Lines that stay keep their own line ending; new ones get the file's usual one.
+
+### How convert and extract name files
+
+- `--out` is a folder, made when it does not exist. For a conversion that makes one file it may also be that file's
+  path, with the target's extension. A conversion that makes several files, such as glTF, needs a folder.
+- A batch writes everything into one folder. When two sources would make a file of the same name, the better source is
+  used (a `.wav` before an `.ogg`) or else the first, and the other is skipped with the reason. Levels and Red Faction II
+  effects get a free name instead, such as `a (2).obj`.
+- **Cube engine maps:** textures and models that are there already with the same content are not written again
+  (`"reused": true`), one with other content is never replaced and the new file gets a numbered name, and the level
+  information file of an earlier conversion is replaced. `--overwrite` concerns the group file only.
+- `extract` uses only the entry's name. A name that is a path or a device name is refused (CLI020). Of several entries with
+  one name, the one the game uses is written (CLI021).
+- For option values, `--options` takes a JSON object; `conversions <file>` lists the names, choices, ranges and defaults.
+
+### What pack refuses
+
+| Case | Result |
+|---|---|
+| `--out` is a kind of archive Cairn only reads (`.cache`, `.toc_group`, `.packfile`, `.cfl`, `.peg`) | Exit code 1 |
+| `--out` has another extension than `.vpp`; neither `--base` nor `--add` is given; `--remove` without `--base` | Exit code 2 |
+| `--remove` names an entry the base does not have | Exit code 4 |
+| `--base` is an archive that is only read | Exit code 1; `extract` its files and `--add` them |
+| The result holds PlayStation 2 or Red Faction II files (`.peg`, `.rfm`, `.rfc`, `.vse`, `.vmu`) | Exit code 1 |
+| Two files of one name | Exit code 1, unless `--clash` is `replace` (the last one given) or `keep` (the first) |
+| Any error of the [packfile problem codes](#packfile-problem-codes) | Exit code 1 |
+
+Warnings, such as a type the game does not load, are reported and do not stop it. When the base holds a name several
+times, `--clash replace` replaces the last copy, the one the game uses, and `--remove` takes out every copy.
+
+### Text encodings of tables and ATX
+
+`read` and `inspect` name the encoding and the line endings; `write` and `fix` keep both. Text with characters the
+encoding cannot hold is refused.
+
+**Tables (`.tbl`)** are decoded the same way on every computer:
+
+1. a file with a UTF-8 byte-order mark is UTF-8 (the game stops at the mark: TBL010);
+2. one with nothing but ASCII characters counts as ANSI (Windows-1252);
+3. one that is valid UTF-8 is UTF-8;
+4. any other is ANSI (Windows-1252), or Latin-1 when it has bytes that Windows-1252 leaves undefined.
+
+**Animated textures (`.atx`)** are UTF-8 for the game. A file with a byte-order mark (UTF-8, UTF-16, UTF-32) is read by
+it, else as UTF-8. A file that is not valid UTF-8 is read in the code page `--codepage` names, or without it that of the
+computer's regional settings, as in the app; `check` then has a note, since a wrong guess shows wrong letters. The app
+saves such a file as UTF-8, `cairn-cli` keeps its encoding.
+
+### Command-line problem codes
+
+Beside the codes of each format, `cairn-cli` reports these. `cairn-cli rules <code>` explains any code.
+
+| Code | Kind | Problem | What to do |
+|---|---|---|---|
+| CLI001 | Error | The file cannot be read as its format. | It is damaged, cut short, or not what its name says; the message gives the reason. |
+| CLI002 | Error | The file could not be opened. | It is missing, in use, or may not be read. |
+| CLI003 | Error | The check failed: a defect in Cairn, not in the file. | Report it with the file. |
+| CLI010 | Info | A note about a conversion: how the result was made. | Nothing. |
+| CLI011 | Warning | A conversion changed something. | Another option or target may keep it. |
+| CLI012 | Warning | A conversion left something out. | The message says what, and why. |
+| CLI013 | Error | A conversion could not be done. | The message gives the reason; another option or target may do. |
+| CLI020 | Error | An entry was not extracted because of its name. | Rename the entry in the packfile first. |
+| CLI021 | Warning | Several entries have one name; only the copy that is used was taken. | Remove or rename the others. |
+| CLI022 | Error | An entry could not be read. | The packfile is damaged, or a file it lists is missing. |
+| IMG001 | Warning | A side of a `.tga`, `.vbm` or `.pcx` is not a power of two. | Resize it when it is a texture of a level or mesh; images of the interface can be any size. |
+| IMG002 | Warning | A texture of a `.peg` cannot be decoded. | The pack's other textures are not affected. |
+| MED001 | Warning | The content is not of the type the name says. | Give the file the extension of its content, or convert it. |
+| MED002 | Info | A part of the file was not checked. | Nothing: it is a limit of Cairn, not a fault of the file. |
+| LVL001 | Info | Cairn has no checks for levels and group files. | Run `glacier-cli lint` on the level. |
+| LVL002 | Info | A level of another game: read and converted only. | Nothing. |

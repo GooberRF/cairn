@@ -50,12 +50,42 @@ public static class GltfWriter
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentException.ThrowIfNullOrEmpty(path);
+        string full = Path.GetFullPath(path);
+        string folder = Path.GetDirectoryName(full) ?? full;
+        var files = GltfFiles(doc, Path.GetFileName(full), options);
+        Directory.CreateDirectory(folder);
+        string prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+        // Every target is checked before anything is written, so a refused name leaves no partial export.
+        var targets = new List<(string Target, byte[] Bytes)>();
+        foreach (var (relative, bytes) in files.Skip(1))
+        {
+            string target = Path.GetFullPath(Path.Combine(folder, relative));
+            if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"The glTF file '{relative}' would be written outside '{folder}'.", nameof(doc));
+            targets.Add((target, bytes));
+        }
+        // Each file is written atomically (temporary file, then replaced), the .gltf last: a failure part-way
+        // never leaves a truncated file, and never a .gltf pointing at side files that were not written.
+        foreach (var (target, bytes) in targets)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            Workspace.AtomicFile.WriteAllBytes(target, bytes);
+        }
+        Workspace.AtomicFile.WriteAllBytes(full, files[0].Bytes);
+    }
+
+    /// <summary>
+    /// What <see cref="WriteGltf"/> writes for a .gltf named <paramref name="fileName"/>, in memory: the .gltf first, then its
+    /// .bin buffers and image files, each with its path below the .gltf's folder.
+    /// </summary>
+    public static IReadOnlyList<(string RelativePath, byte[] Bytes)> GltfFiles(GltfDocument doc, string fileName, GltfWriteOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentException.ThrowIfNullOrEmpty(fileName);
         options ??= new GltfWriteOptions();
         Validate(doc);
 
-        string full = Path.GetFullPath(path);
-        string folder = Path.GetDirectoryName(full) ?? full;
-        string baseName = Path.GetFileNameWithoutExtension(full);
+        string baseName = Path.GetFileNameWithoutExtension(fileName);
         var plan = new Plan(doc);
         var files = new List<(string RelativePath, byte[] Bytes)>();
 
@@ -85,25 +115,8 @@ public static class GltfWriter
         }
 
         string json = Emit(doc, plan, options.Indented);
-        Directory.CreateDirectory(folder);
-        string prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
-        // Every target is checked before anything is written, so a refused name leaves no partial export.
-        var targets = new List<(string Target, byte[] Bytes)>();
-        foreach (var (relative, bytes) in files)
-        {
-            string target = Path.GetFullPath(Path.Combine(folder, relative));
-            if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException($"The glTF file '{relative}' would be written outside '{folder}'.", nameof(doc));
-            targets.Add((target, bytes));
-        }
-        // Each file is written atomically (temporary file, then replaced), the .gltf last: a failure part-way
-        // never leaves a truncated file, and never a .gltf pointing at side files that were not written.
-        foreach (var (target, bytes) in targets)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            Workspace.AtomicFile.WriteAllBytes(target, bytes);
-        }
-        Workspace.AtomicFile.WriteAllBytes(full, new System.Text.UTF8Encoding(false).GetBytes(json));
+        files.Insert(0, (fileName, new System.Text.UTF8Encoding(false).GetBytes(json)));
+        return files;
     }
 
     /// <summary>

@@ -107,8 +107,8 @@ public static partial class LvlConverter
             case ".obj":
             {
                 var obj = ObjReader.ReadFile(path);
-                var (materials, _) = ObjReader.ReadMaterialLibraries(obj, Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
-                return ObjToRfg(obj, materials, name, options, cancellationToken);
+                var (materials, missing) = ObjReader.ReadMaterialLibraries(obj, Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
+                return ObjToRfg(obj, materials, name, options, cancellationToken, missing);
             }
             case ".v3m":
             case ".v3c":

@@ -41,13 +41,16 @@ public sealed record ArchiveSource(string ArchivePath, long Offset, int Length) 
 
     public override string Describe() => $"'{Path.GetFileName(ArchivePath)}' at offset {Offset:N0}";
 
-    public override Stream Open()
+    // FileShare.Delete lets a save replace the packfile while previews still read from it.
+    public override Stream Open() =>
+        Window(new FileStream(ArchivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096), Offset, Length);
+
+    /// <summary>The part of a packfile's stream an entry is; the stream is closed with it.</summary>
+    internal static Stream Window(Stream stream, long offset, int length)
     {
-        // FileShare.Delete lets a save replace the packfile while previews still read from it.
-        var stream = new FileStream(ArchivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096);
         try
         {
-            return new WindowStream(stream, Offset, Length, ownsInner: true);
+            return new WindowStream(stream, offset, length, ownsInner: true);
         }
         catch
         {
@@ -55,6 +58,20 @@ public sealed record ArchiveSource(string ArchivePath, long Offset, int Length) 
             throw;
         }
     }
+}
+
+/// <summary>An entry of a packfile that is itself an entry of another (<see cref="VppPackage.OpenInside"/>).</summary>
+/// <param name="OpenPackfile">Opens the inner packfile's data.</param>
+/// <param name="PackfileName">The inner packfile's name.</param>
+/// <param name="Offset">Byte offset of the data in the inner packfile.</param>
+/// <param name="Length">Data length in bytes.</param>
+public sealed record NestedSource(Func<Stream> OpenPackfile, string PackfileName, long Offset, int Length) : VppSource
+{
+    public override long Size => Length;
+
+    public override string Describe() => $"'{PackfileName}' at offset {Offset:N0}";
+
+    public override Stream Open() => ArchiveSource.Window(OpenPackfile(), Offset, Length);
 }
 
 /// <summary>A file on disk, recorded with the size and timestamp it had when it was added.</summary>

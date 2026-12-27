@@ -18,9 +18,7 @@ internal static class TblEditorSelfTests
 
     private static TblModule? Module(SelfTestContext ctx) => ctx.Shell.Modules.OfType<TblModule>().FirstOrDefault();
 
-    private static string? StockFolder() =>
-        LocalPaths.Research is { } r && Directory.Exists(Path.Combine(r, "rfa_workbench", "rf_decomp", "tables"))
-            ? Path.Combine(r, "rfa_workbench", "rf_decomp", "tables") : null;
+    private static string? StockFolder() => LocalPaths.StockTables;
 
     /// <summary>Pumps until the document's model reflects its text (10 s limit).</summary>
     private static bool WaitModel(UiDocument doc)

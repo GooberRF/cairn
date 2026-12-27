@@ -160,6 +160,25 @@ public class WorkspaceTests
     }
 
     [Fact]
+    public void TextCanBeWrittenBackInTheEncodingItHad()
+    {
+        var cyrillic = AtxTextFiles.CodePage(1251)!;
+        byte[] ansi = [.. "# "u8, 0xCF, 0xF0, 0xE8, .. "\n"u8];
+        Assert.Equal(("# При\n", AtxFileEncoding.Ansi), AtxTextFiles.Decode(ansi, cyrillic));
+        Assert.Equal(ansi, AtxTextFiles.Encode("# При\n", AtxFileEncoding.Ansi, cyrillic));
+        Assert.Equal("ANSI (Windows-1251)", AtxTextFiles.DescribeEncoding(AtxFileEncoding.Ansi, cyrillic));
+        // "é" has no letter of its own there, and is not to become "e"
+        Assert.Equal(['é'], AtxTextFiles.Unencodable("При é é", AtxFileEncoding.Ansi, cyrillic));
+
+        foreach (var encoding in Enum.GetValues<AtxFileEncoding>().Where(e => e != AtxFileEncoding.Ansi))
+        {
+            Assert.Equal(("# café При\n", encoding), AtxTextFiles.Decode(AtxTextFiles.Encode("# café При\n", encoding)));
+            Assert.Empty(AtxTextFiles.Unencodable("# café При\n", encoding));
+        }
+        Assert.All((int[])[0, 7, 37, 1200, 65001], n => Assert.Null(AtxTextFiles.CodePage(n)));
+    }
+
+    [Fact]
     public void EncodingNamesAreWhatTheNoticeBarSays()
     {
         Assert.Equal("UTF-16", AtxTextFiles.DescribeEncoding(AtxFileEncoding.Utf16Le));

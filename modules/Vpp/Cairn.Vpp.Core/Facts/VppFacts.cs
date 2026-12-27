@@ -212,7 +212,7 @@ public static partial class VppFacts
         {
             string found = VppFileTypes.Describe("x" + actual).DisplayName;
             sheet.Add("Content", $"{found} (the extension says {type.DisplayName})")
-                .Warn($"'{name}': the extension says {type.DisplayName}, but the content is {found}.");
+                .Warn(MismatchText(name, type.DisplayName, found));
             ext = actual;
         }
 
@@ -233,6 +233,21 @@ public static partial class VppFacts
         }
         return sheet.Build();
     }
+
+    /// <summary>The warning for a file whose first bytes are of another type than its name says, or null when they are not.</summary>
+    /// <param name="name">The file name.</param>
+    /// <param name="head">Its first bytes (64 are enough).</param>
+    /// <param name="rf2">True for a file of a Red Faction II packfile group, whose types have their own names.</param>
+    public static string? MismatchWarning(string name, ReadOnlySpan<byte> head, bool rf2 = false)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return SniffExtension(head) is { } actual && !SameFamily(actual, Editing.VppNames.ExtensionOf(name))
+            ? MismatchText(name, VppFileTypes.Describe(name, rf2).DisplayName, VppFileTypes.Describe("x" + actual).DisplayName)
+            : null;
+    }
+
+    private static string MismatchText(string name, string said, string found) =>
+        $"'{name}': the extension says {said}, but the content is {found}.";
 
     /// <summary>The extension the first bytes identify, or null when they do not identify one.</summary>
     public static string? SniffExtension(ReadOnlySpan<byte> b)

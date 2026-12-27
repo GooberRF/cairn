@@ -78,8 +78,6 @@ public static class AtxTextFiles
     private static readonly UTF8Encoding Utf8Strict = new(
         encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private static int _codePagesRegistered;
-
     /// <summary>
     /// Reads an .atx file and notes its encoding and line endings.
     ///
@@ -102,7 +100,8 @@ public static class AtxTextFiles
 
     /// <summary>Decodes file bytes the way <see cref="Read"/> does. Exposed for tests.</summary>
     /// <param name="bytes">The raw file content.</param>
-    public static (string Text, AtxFileEncoding Encoding) Decode(byte[] bytes)
+    /// <param name="ansi">The code page of a file that is not UTF-8; <see cref="AnsiEncoding()"/> when null.</param>
+    public static (string Text, AtxFileEncoding Encoding) Decode(byte[] bytes, Encoding? ansi = null)
     {
         ArgumentNullException.ThrowIfNull(bytes);
 
@@ -127,20 +126,22 @@ public static class AtxTextFiles
         }
         catch (DecoderFallbackException)
         {
-            return (AnsiEncoding().GetString(bytes), AtxFileEncoding.Ansi);
+            return ((ansi ?? AnsiEncoding()).GetString(bytes), AtxFileEncoding.Ansi);
         }
     }
 
     /// <summary>The system ANSI code page, registering the code-page provider on first use.</summary>
-    public static Encoding AnsiEncoding()
+    public static Encoding AnsiEncoding() => AnsiEncoding(CultureInfo.CurrentCulture);
+
+    /// <summary>The ANSI code page of <paramref name="culture"/>.</summary>
+    public static Encoding AnsiEncoding(CultureInfo culture)
     {
-        if (Interlocked.Exchange(ref _codePagesRegistered, 1) == 0)
-        {
-            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        }
+        ArgumentNullException.ThrowIfNull(culture);
+        // Registering it again does nothing.
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         try
         {
-            return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.ANSICodePage);
+            return Encoding.GetEncoding(culture.TextInfo.ANSICodePage);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
         {
@@ -150,21 +151,43 @@ public static class AtxTextFiles
         }
     }
 
+    /// <summary>
+    /// The code page with this number, or null when there is none that an .atx file could be in: one that is
+    /// unknown, is a form of Unicode, or does not hold plain ASCII as it is.
+    /// </summary>
+    public static Encoding? CodePage(int number)
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        // 0 is the system's own, and UTF-8 has been tried by the time a code page is needed.
+        if (number is 0 or 65001) return null;
+        try
+        {
+            var encoding = Encoding.GetEncoding(number);
+            byte[] ascii = [.. Enumerable.Range(0x20, 0x5F).Select(b => (byte)b)];
+            return encoding.GetString(ascii) == Encoding.ASCII.GetString(ascii) ? encoding : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>How the notice bar names an encoding.</summary>
     /// <param name="encoding">The detected encoding.</param>
-    public static string DescribeEncoding(AtxFileEncoding encoding) => encoding switch
+    /// <param name="ansi">The code page the file was decoded with; <see cref="AnsiEncoding()"/> when null.</param>
+    public static string DescribeEncoding(AtxFileEncoding encoding, Encoding? ansi = null) => encoding switch
     {
         AtxFileEncoding.Utf8 => "UTF-8",
         AtxFileEncoding.Utf8Bom => "UTF-8 with a byte-order mark",
         AtxFileEncoding.Utf16Le or AtxFileEncoding.Utf16Be => "UTF-16",
         AtxFileEncoding.Utf32Le or AtxFileEncoding.Utf32Be => "UTF-32",
-        _ => $"ANSI ({CodePageName()})",
+        _ => $"ANSI ({CodePageName(ansi ?? AnsiEncoding())})",
     };
 
     /// <summary>The ANSI code page written the way Windows itself writes it, e.g. "Windows-1252".</summary>
-    private static string CodePageName()
+    private static string CodePageName(Encoding ansi)
     {
-        string name = AnsiEncoding().WebName;
+        string name = ansi.WebName;
         return name.Length == 0
             ? "unknown"
             : char.ToUpperInvariant(name[0]) + name[1..];
@@ -191,7 +214,43 @@ public static class AtxTextFiles
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(text);
 
-        AtomicFile.WriteAllBytes(path, Utf8NoBom.GetBytes(text));
+        AtomicFile.WriteAllBytes(path, Encode(text));
+    }
+
+    /// <summary>The bytes text is saved as: UTF-8 without a byte-order mark, whatever the file was before (<see cref="AtxTextFile.IsUtf8"/>).</summary>
+    public static byte[] Encode(string text) => Utf8NoBom.GetBytes(text);
+
+    /// <summary>The bytes of text in the encoding a file already has, with its byte-order mark: what <see cref="Decode"/> reads back.</summary>
+    /// <param name="text">The text, without a byte-order mark.</param>
+    /// <param name="encoding">The file's encoding.</param>
+    /// <param name="ansi">The code page of a file that is not UTF-8; <see cref="AnsiEncoding()"/> when null.</param>
+    public static byte[] Encode(string text, AtxFileEncoding encoding, Encoding? ansi = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        Encoding writer = encoding switch
+        {
+            AtxFileEncoding.Utf8 => Utf8NoBom,
+            AtxFileEncoding.Utf8Bom => Encoding.UTF8,
+            AtxFileEncoding.Utf16Le => Encoding.Unicode,
+            AtxFileEncoding.Utf16Be => Encoding.BigEndianUnicode,
+            AtxFileEncoding.Utf32Le => Encoding.UTF32,
+            AtxFileEncoding.Utf32Be => new UTF32Encoding(bigEndian: true, byteOrderMark: true),
+            _ => ansi ?? AnsiEncoding(),
+        };
+        return encoding is AtxFileEncoding.Ansi ? writer.GetBytes(text) : [.. writer.GetPreamble(), .. writer.GetBytes(text)];
+    }
+
+    /// <summary>
+    /// The characters of <paramref name="text"/> that <paramref name="encoding"/> cannot store (distinct, in order).
+    /// A code page writes the nearest letter it has for one it lacks, so each is read back to be sure.
+    /// </summary>
+    public static IReadOnlyList<char> Unencodable(string text, AtxFileEncoding encoding, Encoding? ansi = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (encoding is not AtxFileEncoding.Ansi) return [];
+        ansi ??= AnsiEncoding();
+        if (ansi.GetString(ansi.GetBytes(text)) == text) return [];
+        return [.. text.Where(c => c >= 0x80).Distinct().Where(c => ansi.GetString(ansi.GetBytes([c])) is not [var back] || back != c)];
     }
 
     /// <summary>

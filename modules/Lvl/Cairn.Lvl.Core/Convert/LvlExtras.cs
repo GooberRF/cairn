@@ -52,6 +52,13 @@ public static class LvlExtras
     /// <summary>The <c>rf_type</c> name of a level object type.</summary>
     public static string TypeName(Type type) => ObjectTypes.FirstOrDefault(t => t.Type == type).Name ?? SnakeCase(type.Name.StartsWith("Rf", StringComparison.Ordinal) ? type.Name[2..] : type.Name);
 
+    /// <summary>"Light", "Respawn point", "Alpine mesh": the object type in words.</summary>
+    public static string TypeTitle(RfObject obj)
+    {
+        string name = TypeName(obj).Replace('_', ' ');
+        return name.Length == 0 ? "Object" : char.ToUpperInvariant(name[0]) + name[1..];
+    }
+
     /// <summary>The object type an <c>rf_type</c> name stands for, or null.</summary>
     public static Type? ObjectType(string typeName) => ObjectTypes.FirstOrDefault(t => string.Equals(t.Name, typeName, StringComparison.OrdinalIgnoreCase)).Type;
 

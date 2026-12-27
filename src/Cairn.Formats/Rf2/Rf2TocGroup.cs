@@ -30,9 +30,9 @@ public sealed record Rf2TocEntry(string Name, long Size, long Offset, string? St
 /// </para>
 /// <para>
 /// There being no signature, the reader is strict instead: every count must fit the bytes left, every string must be
-/// terminated inside the file and printable, stored paths must stay below the game folder, and the last entry must
-/// end exactly at the end of the file. Packed offsets are checked against the packfile with
-/// <see cref="CheckPackfile"/>, which needs only its length.
+/// terminated inside the file and printable, the group name must be a plain folder name, stored paths must stay below
+/// the game folder, and the last entry must end exactly at the end of the file. Packed offsets are checked against
+/// the packfile with <see cref="CheckPackfile"/>, which needs only its length.
 /// </para>
 /// </remarks>
 public sealed class Rf2TocGroup
@@ -123,6 +123,9 @@ public sealed class Rf2TocGroup
         if (bytes.Length > MaxTocBytes) throw NotAGroup(name, $"it is {bytes.Length:N0} bytes, far larger than any packfile group");
         var r = new Reader(bytes, name);
         string group = r.Text("the group name", path: false);
+        // the packfile is looked for in a folder of this name, which must be one beside the group file
+        if (group is "." or ".." || group.IndexOfAny(['\\', '/', ':']) >= 0)
+            throw NotAGroup(name, $"the group name \"{group}\" is not a plain folder name");
         string folder = r.Text("the group folder", path: true);
         uint flags = r.U32("the flags");
         uint second = r.U32("the second header value");

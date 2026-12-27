@@ -37,10 +37,7 @@ public sealed record VbmImportSource(string Name, string? FilePath, string? Arch
     /// <param name="archivePath">Full path of the .vpp.</param>
     /// <param name="entryName">The entry name as the archive stores it.</param>
     public static VbmImportSource FromArchive(string archivePath, string entryName) =>
-        new(VppExtraction.IsSafeEntryName(entryName)
-                ? entryName
-                : VbmImportPlan.Sanitise(Path.GetFileName(entryName)),
-            null, archivePath);
+        new(VbmImportPlan.SourceNameForEntry(entryName), null, archivePath);
 
     /// <summary>The entry name inside the archive, which is the same as <see cref="Name"/>.</summary>
     public string EntryName => Name;

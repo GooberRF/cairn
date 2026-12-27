@@ -153,19 +153,7 @@ public sealed class ClipDocumentViewModel : DocumentViewModel<RfaClip>
     private IReadOnlyList<Diagnostic> Rf2Notes()
     {
         if (!IsRedFactionII) return [];
-        if (_rf2Notes is { } known) return known;
-        IReadOnlyList<Diagnostic> notes;
-        try
-        {
-            notes = [.. Rf2AnimationConverter.Convert(Current, DisplayName).Report.Select(n => new Diagnostic(LegacyMeshSource.NoteCode, DiagnosticSeverity.Info, n,
-                "Converting the clip does this; the converted clip is what Red Faction would play.", DiagnosticLocation.Document))];
-        }
-        catch (AssetFormatException ex)
-        {
-            notes = [new Diagnostic(LegacyMeshSource.UnreadableCode, DiagnosticSeverity.Error, $"{DisplayName} cannot be converted: {ex.Message}",
-                "The clip plays here, but no Red Faction clip can be made from it.", DiagnosticLocation.Document)];
-        }
-        return _rf2Notes = notes;
+        return _rf2Notes ??= Rf2AnimationConverter.Diagnostics(Current, DisplayName);
     }
 
     // ── Key selection and bone naming (phase 5 seams) ─────────────────────────
@@ -582,12 +570,8 @@ public sealed class ClipDocumentViewModel : DocumentViewModel<RfaClip>
         if (Shell.RememberedPreviewMesh(LintDocumentPath) is not { } name) return null;
         // a Red Faction clip's pick the library has is the library's (as before packfiles were sources); at startup the
         // library is not read yet, so it is waited for (a packfile's mesh of the same name is not taken meanwhile)
-        if (!IsRedFactionII && (LibraryStillLoading || Shell.Assets.Snapshot.FindMesh(name) is not null)) return null;
-        foreach (var source in Shell.Packfiles.InPickerOrder(FilePath))
-        {
-            if (source.FindMesh(name) is { HasSkeleton: true } mesh && source.IsRedFactionII(mesh) == IsRedFactionII) return mesh;
-        }
-        return null;
+        if (!IsRedFactionII && LibraryStillLoading) return null;
+        return PreviewMeshPick.RememberedIn(Shell.Packfiles.InPickerOrder(FilePath), Shell.Assets.Snapshot, name, IsRedFactionII);
     }
 
     /// <summary>Takes a remembered pick: it wins over the automatic choice (a Red Faction II search still running is dropped).</summary>
@@ -643,13 +627,13 @@ public sealed class ClipDocumentViewModel : DocumentViewModel<RfaClip>
         string? path = FilePath;
         var host = Shell.Host;
         // a work copy: the rest of its packfile (as it is now: searched again when it changes), and the install it belongs to
-        var siblings = AssetSiblings.For(host, path);
+        var siblings = AssetSiblings.For(host, path).ForMesh();
         _rf2SearchKey = AssetSiblings.SourceKeyOf(host, path);
         _rf2SearchVersion = _rf2SearchKey is null ? null : AssetSiblings.OpenSources(host).FirstOrDefault(s => s.Key == _rf2SearchKey)?.Version;
         string? origin = path is not null && host?.Modules.OfType<IWorkCopyProvider>().FirstOrDefault(p => p.IsWorkCopy(path)) is { } provider
             ? provider.ArchiveEntryOf(path)?.ArchivePath : path;
         if (siblings is null && path is not null && origin == path && Path.GetDirectoryName(path) is { } folder)
-            siblings = new FolderSiblings(folder);
+            siblings = MeshSiblings.ForFolder(folder);
         string? install = Rf2PreviewMeshes.InstallOf(origin);
         var under = Shell.Assets.ResolverFor(Folder);
         // the clip's own packfile, already read: its characters' skeletons are known, nothing is read again to rank them
@@ -699,42 +683,6 @@ public sealed class ClipDocumentViewModel : DocumentViewModel<RfaClip>
     /// </summary>
     public string? Rf2PreviewMeshName => _previewMesh is not null && IsRedFactionII
         && (_previewLibraryMesh is null || _previewLibraryMesh.Name.EndsWith(".rfc", StringComparison.OrdinalIgnoreCase)) ? Scene.MeshName : null;
-
-    /// <summary>The files of a folder by name (a loose Red Faction II clip's neighbours).</summary>
-    private sealed class FolderSiblings(string folder) : IAssetSiblings
-    {
-        private readonly Lazy<IReadOnlyList<string>> _names = new(() =>
-        {
-            try { return [.. Directory.EnumerateFiles(folder, "*.rfc").Concat(Directory.EnumerateFiles(folder, "*.peg")).Select(Path.GetFileName).OfType<string>()]; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
-        });
-
-        public string Label => folder;
-
-        public IReadOnlyList<string> Names => _names.Value;
-
-        public bool Contains(string name) => !string.IsNullOrEmpty(name) && File.Exists(Path.Combine(folder, Path.GetFileName(name)));
-
-        public byte[]? Read(string name)
-        {
-            try { return Contains(name) ? File.ReadAllBytes(Path.Combine(folder, Path.GetFileName(name))) : null; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-        }
-
-        /// <summary>Reads only the first <paramref name="count"/> bytes of the file (a character's skeleton comes first).</summary>
-        public byte[]? ReadHead(string name, int count)
-        {
-            if (count < 0 || !Contains(name)) return null;
-            try
-            {
-                using var stream = new FileStream(Path.Combine(folder, Path.GetFileName(name)), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                var buffer = new byte[(int)Math.Min(stream.Length, count)];
-                stream.ReadExactly(buffer);
-                return buffer;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-        }
-    }
 
     /// <summary>The viewport's notice for a Red Faction II clip with no Red Faction II character to play on.</summary>
     internal const string NoRf2CharacterNotice = "No Red Faction II character found for this clip (beside it or in its install); open a Red Faction II packfile, or pick a mesh above to preview it on.";
@@ -789,8 +737,7 @@ public sealed class ClipDocumentViewModel : DocumentViewModel<RfaClip>
             return;
         }
         // nothing in the library fits: a Red Faction character of an open packfile (the clip's own first) that does
-        var fromPackfile = Shell.Packfiles.InPickerOrder(FilePath).SelectMany(s => s.CharactersFor(Current.BoneCount, false))
-            .FirstOrDefault(m => m.BoneCount == Current.BoneCount);
+        var fromPackfile = PreviewMeshPick.FittingCharacter(Shell.Packfiles.InPickerOrder(FilePath), Current.BoneCount);
         if (library.Meshes.Length == 0)
         {
             // at startup the library is waited for (the library's change chooses again): a mesh it has, remembered for
@@ -808,33 +755,15 @@ public sealed class ClipDocumentViewModel : DocumentViewModel<RfaClip>
             return;
         }
 
-        string? rememberedMesh = Shell.RememberedPreviewMesh(LintDocumentPath);
-        var pick = PickPreviewMesh(library, assets.Usage, DisplayName, Current.BoneCount, rememberedMesh, Shell.LastPreviewMeshFor(Current.BoneCount));
         // a library mesh that does not fit gives way to a packfile's character that does, unless it was picked for this clip
-        bool pickedForClip = pick is not null && string.Equals(pick.Name, rememberedMesh, StringComparison.OrdinalIgnoreCase);
-        if (!pickedForClip && (pick is null || pick.BoneCount != Current.BoneCount) && fromPackfile is not null) pick = fromPackfile;
+        var pick = PreviewMeshPick.Choose(library, assets.Usage, DisplayName, Current.BoneCount, Shell.RememberedPreviewMesh(LintDocumentPath),
+            Shell.LastPreviewMeshFor(Current.BoneCount), fromPackfile);
         if (pick is null)
         {
             ShowMeshNotice($"No mesh in the library has {Current.BoneCount} bones. Pick one above to preview the clip anyway.", warning: true);
             return;
         }
         LoadPreviewMesh(pick);
-    }
-
-    /// <summary>
-    /// The library mesh a clip previews on: the one remembered for it, else the library's default (tables, then
-    /// <paramref name="lastUsed"/>, then a mesh with the clip's bone count); null when nothing fits. Shared with
-    /// the read-only clip preview.
-    /// </summary>
-    internal static LibraryMesh? PickPreviewMesh(LibrarySnapshot library, ClipUsageIndex usage, string clipName, int boneCount, string? remembered, string? lastUsed)
-    {
-        LibraryMesh? pick = remembered is null ? null : library.FindMesh(remembered);
-        pick ??= library.DefaultPreviewMesh(clipName, usage, lastUsed);
-        // DefaultPreviewMesh takes the clip's bone count from the library's copy of the clip; a clip that
-        // is not in the library (a new one, or a renamed copy) falls back to its own count here.
-        if (pick is null || (library.FindClip(clipName) is null && pick.BoneCount != boneCount))
-            pick = library.CompatibleMeshes(boneCount).FirstOrDefault(m => m.HasSkeleton) ?? pick;
-        return pick;
     }
 
     private void RebuildPickerOptions()

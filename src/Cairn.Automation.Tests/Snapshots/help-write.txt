@@ -1,0 +1,50 @@
+Usage: cairn-cli write <path> [options]
+
+Changes the text of a table (.tbl) or animated texture (.atx), or creates one, keeping its encoding
+and newline style. The new text is checked first and refused when it adds an error. Changing an
+existing file needs --if-hash, and the original is copied to the backup folder.
+
+This command writes files.
+
+Arguments:
+  <path>                    The .tbl or .atx file to write.
+
+Options:
+  --text-file <file>        A UTF-8 file holding the whole new text. Give this or --edits.
+  --edits <json>            The changes to make, as a JSON array of {"start": 12, "count": 2,
+                            "lines": ["new line"]}: the 2 lines from line 12 become the lines given,
+                            any number of them. With "count" 0 the lines go in before "start" (one
+                            past the last line adds at the end); without "lines" the old ones are
+                            deleted. Every number is a line as read shows it, before any of the
+                            changes, and changes may not overlap. Give this or --text-file.
+  --if-hash <sha256>        The file's current SHA-256, as read, check and inspect give it. The
+                            command changes nothing when the file no longer has it.
+  --allow-errors            Write even when the new text adds an error.
+  --codepage <number>       The code page of animated textures (.atx) that are not UTF-8, such as
+                            1251. The one of this machine's regional settings when left out, as in
+                            Cairn's window.
+  --dry-run                 Check everything and show the lines that would change, and write
+                            nothing.
+  --force                   Change an existing file without --if-hash.
+  --backup-dir <folder>     Where the copy of a file is kept before it is changed. Default:
+                            %LOCALAPPDATA%\Cairn\cli-backups.
+  --entry <name>            Refused: a file inside a packfile is not changed in place. Copy it out
+                            with extract, change the copy, and put it back with pack.
+
+Where assets are looked up:
+  --game-dir <folder>       The Red Faction folder to use in place of the one in the settings.
+  --mod <name>              Look assets up as when the game is started with this mod: the packfiles
+                            in mods\<name> of the game folder count too, loaded last. Without it
+                            they do not count.
+  --search <folder>         A search folder; those given replace the settings' search folders. May
+                            be repeated.
+  --settings <file>         The settings file to read in place of the app's own. The game folder is
+                            then not looked for on this machine.
+  --install <folder>        An install folder of the source game, for Cube engine maps. May be
+                            repeated.
+
+Output:
+  --json                    Print one JSON object on standard output and nothing else.
+  --max-chars <n>           The most characters of result to print; longer lists are cut and marked
+                            as truncated. Default: 24000.
+  --verbose                 Print the technical details of a failure on standard error.

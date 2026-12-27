@@ -80,6 +80,30 @@ public static class RfaReader
         };
     }
 
+    /// <summary>
+    /// The bytes of a version 7 or 8 clip that no field of the format uses and that are not zero: anything between its
+    /// parts or behind them. <see cref="RfaWriter"/> leaves them out.
+    /// </summary>
+    /// <exception cref="AssetFormatException">The file is not a readable clip.</exception>
+    public static int CountUnusedBytes(byte[] data, string name)
+    {
+        var clip = Read(data, name);
+        var used = new bool[data.Length];
+        int At(int position) => BitConverter.ToInt32(data, position);
+        void Use(int start, long length) => used.AsSpan(start, (int)length).Fill(true);
+
+        Use(0, RfaClip.BoneTableOffset + 4L * clip.BoneCount);
+        for (int i = 0; i < clip.BoneCount; i++) Use(At(RfaClip.BoneTableOffset + 4 * i), clip.Bones[i].ByteSize);
+        var morph = clip.Morph;
+        if (morph.VertexCount > 0) Use(At(RfaClip.HeaderSize), 2L * morph.VertexCount);
+        long keyframes = 4L * morph.KeyframeTimes.Length + (morph.Bounds is null ? 0 : 24) + morph.QuantizedPositions.Length + 12L * morph.Positions.Length;
+        if (keyframes > 0) Use(At(RfaClip.HeaderSize + 4), keyframes);
+
+        int unused = 0;
+        for (int i = 0; i < data.Length; i++) if (!used[i] && data[i] != 0) unused++;
+        return unused;
+    }
+
     private static RfaBoneTrack ReadBone(BinaryCursor r, int index)
     {
         string what = $"bone {index}";

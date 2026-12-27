@@ -97,7 +97,7 @@ public sealed class VppFileListView : Grid
         _list.ContextMenuOpening += (_, _) => UpdateContextMenu();
 
         doc.List.VisibleChanged += (_, _) => Reload();
-        doc.SelectNamesHandler = SelectNames;
+        doc.SelectHandler = SelectWhere;
         doc.BeginRenameHandler = BeginRename;
         Reload();
     }
@@ -166,8 +166,8 @@ public sealed class VppFileListView : Grid
         {
             var visible = _doc.List.Visible;
             _list.ItemsSource = visible;
-            var names = _doc.SelectedItems.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (names.Count > 0) _list.SelectAllOf(visible.Where(r => names.Contains(r.Name)).ToList());
+            var items = new HashSet<VppItem>(_doc.SelectedItems, ReferenceEqualityComparer.Instance);
+            if (items.Count > 0) _list.SelectAllOf(visible.Where(r => items.Contains(r.Item)).ToList());
         }
         finally { _syncing = false; }
         _empty.Text = _doc.List.AllRows.Count == 0 ? "This packfile is empty.\nAdd files with the toolbar or the Packfile menu, or drop files and folders here."
@@ -185,10 +185,9 @@ public sealed class VppFileListView : Grid
         _doc.SetSelection([.. _doc.List.Visible.Where(selected.Contains).Select(r => r.Item)]);
     }
 
-    private void SelectNames(IReadOnlyCollection<string> names)
+    private void SelectWhere(Func<VppItem, bool> wanted)
     {
-        var set = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var rows = _doc.List.Visible.Where(r => set.Contains(r.Name)).ToList();
+        var rows = _doc.List.Visible.Where(r => wanted(r.Item)).ToList();
         _syncing = true;
         try { _list.SelectAllOf(rows); }
         finally { _syncing = false; }
@@ -238,7 +237,7 @@ public sealed class VppFileListView : Grid
 
     private void BeginRename(VppItem item)
     {
-        var row = _doc.List.Visible.FirstOrDefault(r => string.Equals(r.Name, item.Name, StringComparison.OrdinalIgnoreCase));
+        var row = _doc.List.Visible.FirstOrDefault(r => ReferenceEquals(r.Item, item));
         if (row is null) return;
         foreach (var other in _doc.List.Visible.Where(r => r.IsEditing)) other.IsEditing = false;
         _list.ScrollIntoView(row);
@@ -269,7 +268,7 @@ public sealed class VppFileListView : Grid
     {
         if (!row.IsEditing) return;
         row.IsEditing = false;
-        if (commit) _doc.Commands.Rename(row.Name, row.EditText);
+        if (commit) _doc.Commands.Rename(row.Item, row.EditText);
         _list.Focus();
     }
 
@@ -316,7 +315,7 @@ public sealed class VppFileListView : Grid
         // DDS converter (Conversion/): enabled when the selection holds a TGA/PNG/JPG image.
         var toDds = Item("Con_vert to DDS...", "Ctrl+Shift+D", "Convert the selected TGA/PNG/JPG images to DDS for Alpine Faction (other entries are skipped)",
             () => c.Fire(() => _doc.Module.ConvertToDdsAsync(_doc)));
-        _menu.Opened += (_, _) => toDds.IsEnabled = !_doc.IsBusy && _doc.SelectedItems.Any(i => Conversion.DdsConversion.IsConvertible(i.Name));
+        _menu.Opened += (_, _) => toDds.IsEnabled = !_doc.IsBusy && _doc.SelectedItems.Any(i => DdsConversion.IsConvertible(i.Name));
         _toDds = toDds;
         // PlayStation 2 texture packs: shown only when the selection holds a .peg entry
         var toTga = Item(VppModule.ConvertPegsHeader, null, VppModule.ConvertPegsTip, () => c.Fire(() => _doc.Module.ConvertSelectedPegsAsync(_doc)));

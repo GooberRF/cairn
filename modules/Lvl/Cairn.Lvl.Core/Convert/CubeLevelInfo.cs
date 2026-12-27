@@ -48,9 +48,9 @@ public static class CubeLevelInfo
     /// <param name="map">The map.</param>
     /// <param name="space">How the conversion placed it.</param>
     /// <param name="configSkybox">The sky the map's configs set, or null.</param>
-    /// <param name="counts">The brushes made.</param>
-    /// <param name="objects">The objects placed.</param>
-    public static string Ogz(OgzMap map, CubeSpace space, string? configSkybox, CubeBrushCounts counts, RfObjectSet objects)
+    /// <param name="counts">The brushes made, or null (with <paramref name="objects"/>) for a map that was only read: what depends on the conversion is left out.</param>
+    /// <param name="objects">The objects placed, or null.</param>
+    public static string Ogz(OgzMap map, CubeSpace space, string? configSkybox, CubeBrushCounts? counts, RfObjectSet? objects)
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(space);
@@ -73,7 +73,7 @@ public static class CubeLevelInfo
         Line(Header(map.Name));
         Line("What the map says about itself, for RED's level properties (a group file cannot carry them). Values as stored, then in Red Faction's terms.");
         Source(Line, map.Name, $"{GameName(map.Game)}, {map.Magic} version {map.Version}", $"World size: {N(map.WorldSize)} units ({F(map.WorldSize * m)} m at the scale used)", space,
-            "the middle of the map's geometry", $"((y - {space.Centre.Y}) * {F(m)}, (z - {space.Centre.Z}) * {F(m)}, (x - {space.Centre.X}) * {F(m)}) m");
+            "the middle of the map's geometry", $"((y - {space.Centre.Y}) * {F(m)}, (z - {space.Centre.Z}) * {F(m)}, (x - {space.Centre.X}) * {F(m)}) m", counts is not null);
 
         Line("");
         Line("[Title]");
@@ -156,7 +156,7 @@ public static class CubeLevelInfo
         Line("The map's config may set some of these as well; they are listed as the map file stores them.");
 
         Entities(Line, map.Entities.Select(e => (e.Kind, e.Name)), map.EntitiesDropped > 0 ? $"Left out by the game when it loads the map: {N(map.EntitiesDropped)}" : null);
-        Conversion(Line, counts, objects);
+        if (counts is not null && objects is not null) Conversion(Line, counts, objects);
         return w.ToString();
     }
 
@@ -180,9 +180,9 @@ public static class CubeLevelInfo
     /// <param name="map">The map.</param>
     /// <param name="space">How the conversion placed it.</param>
     /// <param name="slots">What the configs set (sky, fog, model shadow yaw, water colour).</param>
-    /// <param name="counts">The brushes made.</param>
-    /// <param name="objects">The objects placed.</param>
-    public static string Cgz(CgzMap map, CubeSpace space, CgzTextures slots, CubeBrushCounts counts, RfObjectSet objects)
+    /// <param name="counts">The brushes made, or null (with <paramref name="objects"/>) for a map that was only read: what depends on the conversion is left out.</param>
+    /// <param name="objects">The objects placed, or null.</param>
+    public static string Cgz(CgzMap map, CubeSpace space, CgzTextures slots, CubeBrushCounts? counts, RfObjectSet? objects)
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(space);
@@ -196,7 +196,7 @@ public static class CubeLevelInfo
         Line(Header(map.Name));
         Line("What the map says about itself, for RED's level properties (a group file cannot carry them). Values as stored, then in Red Faction's terms.");
         Source(Line, map.Name, $"{GameName(map.Game)}, {map.Magic} version {map.Version}", $"Grid: {N(size)} x {N(size)} cubes ({F(size * m)} m across at the scale used)", space,
-            "the middle of the grid at height 0", $"(-(x - {space.Centre.X}) * {F(m)}, z * {F(m)}, (y - {space.Centre.Y}) * {F(m)}) m");
+            "the middle of the grid at height 0", $"(-(x - {space.Centre.X}) * {F(m)}, z * {F(m)}, (y - {space.Centre.Y}) * {F(m)}) m", counts is not null);
 
         Line("");
         Line("[Title]");
@@ -287,8 +287,36 @@ public static class CubeLevelInfo
         if (rest == 0) Line("(none)");
 
         Entities(Line, map.Entities.Select(e => (e.Kind, e.Name)), null);
-        Conversion(Line, counts, objects);
+        if (counts is not null && objects is not null) Conversion(Line, counts, objects);
         return w.ToString();
+    }
+
+    /// <summary>One line of a section: a name and its value, or (no name) a remark.</summary>
+    public sealed record InfoItem(string? Name, string Value);
+
+    /// <summary>A section of the text: its heading without the brackets, and its lines.</summary>
+    public sealed record InfoSection(string Name, IReadOnlyList<InfoItem> Items);
+
+    /// <summary>The sections of a text this class made; the lines before the first heading are left out.</summary>
+    public static IReadOnlyList<InfoSection> Sections(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var sections = new List<InfoSection>();
+        List<InfoItem>? items = null;
+        foreach (string line in text.Split(NewLine, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line is ['[', .., ']'])
+            {
+                sections.Add(new InfoSection(line[1..^1], items = []));
+                continue;
+            }
+            // remarks start with a bracket or are indented; a value may hold either separator, so the first one counts
+            int equals = line.IndexOf(" = ", StringComparison.Ordinal), colon = line.IndexOf(": ", StringComparison.Ordinal);
+            bool isEquals = equals >= 0 && (colon < 0 || equals < colon);
+            int at = isEquals ? equals : colon;
+            items?.Add(at <= 0 || line[0] is '(' or ' ' ? new InfoItem(null, line.Trim()) : new InfoItem(line[..at], line[(at + (isEquals ? 3 : 2))..]));
+        }
+        return sections;
     }
 
     /// <summary>The configs' last arguments to a command, joined as written ("" when it had none), or null when never run.</summary>
@@ -299,7 +327,7 @@ public static class CubeLevelInfo
 
     private const string NoAuthor = "Author: the Cube engines store no separate author field; the title usually names one (\"by ...\").";
 
-    private static void Source(Action<string> line, string name, string game, string size, CubeSpace space, string centre, string mapping)
+    private static void Source(Action<string> line, string name, string game, string size, CubeSpace space, string centre, string mapping, bool converted)
     {
         bool own = Math.Abs(space.MetresPerUnit - CubeConvertOptions.DefaultScale(space.Game)) < 1e-9;
         bool grid = space.Game is CubeGame.Cube1 or CubeGame.AssaultCube;
@@ -309,6 +337,7 @@ public static class CubeLevelInfo
         line("Game: " + game);
         line(size);
         line($"Scale: {F(space.MetresPerUnit)} m per {(grid ? "cube" : "unit")}" + (own ? " (the game's own scale)" : $" (the game's own is {F(CubeConvertOptions.DefaultScale(space.Game))})"));
+        if (!converted) return;
         line($"Map point at the group file's origin: ({space.Centre.X}, {space.Centre.Y}, {space.Centre.Z}) ({(grid ? "cubes: x, y, height" : "units: x, y, z, z up")}; {centre})");
         line($"A map point (x, y, z) is at Red Faction (X, Y, Z) = {mapping}");
     }
@@ -381,8 +410,10 @@ public static class CubeLevelInfo
 
     private static string Rgb(int c) => $"RGB {(c >> 16) & 0xFF}, {(c >> 8) & 0xFF}, {c & 0xFF}";
 
-    /// <summary>Text in quotes, the games' colour codes (a form feed and one character) and other control characters removed.</summary>
-    private static string Quoted(string text) => "\"" + System.Text.RegularExpressions.Regex.Replace(text, "\f.?|\\p{Cc}", "") + "\"";
+    /// <summary>Text without the games' colour codes (a form feed and one character) and other control characters.</summary>
+    public static string PlainText(string text) => System.Text.RegularExpressions.Regex.Replace(text, "\f.?|\\p{Cc}", "");
+
+    private static string Quoted(string text) => "\"" + PlainText(text) + "\"";
 
     private static string V(Vector3 v) => $"({D(v.X)}, {D(v.Y)}, {D(v.Z)})";
 

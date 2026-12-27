@@ -41,6 +41,14 @@ public class LinterTests
         Assert.Empty(AtxLinter.Analyze(AtxParser.Parse(ResearchExample.Text)));
     }
 
+    [Fact]
+    public void EveryRuleIsDescribedOnce()
+    {
+        var codes = typeof(AtxRules).GetFields().Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).ToList();
+        Assert.Equal(codes.Order(StringComparer.Ordinal), AtxRules.All.Select(r => r.Code));
+        Assert.All(AtxRules.All, r => Assert.False(string.IsNullOrWhiteSpace(r.Title) || string.IsNullOrWhiteSpace(r.Help), r.Code));
+    }
+
     // ── One test per rule: triggered, then not triggered ─────────────────────
 
     [Fact]

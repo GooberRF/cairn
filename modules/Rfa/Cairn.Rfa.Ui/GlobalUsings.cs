@@ -19,3 +19,4 @@ global using Cairn.Ui.Diagnostics;
 // The ported RFA tests keep their old context type names; these wrap the shell's contexts.
 global using SelfTestContext = Cairn.Rfa.Ui.Diagnostics.RfaSelfTestContext;
 global using ScreenshotContext = Cairn.Rfa.Ui.Diagnostics.RfaScreenshotContext;
+global using LegacyMeshSource = Cairn.Rfa.Formats.Legacy.LegacyMeshSource;

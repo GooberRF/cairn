@@ -199,16 +199,6 @@ internal static class GltfText
     public static string Count(int n, string singular, string? plural = null) =>
         $"{N(n)} {(n == 1 ? singular : plural ?? singular + "s")}";
 
-    /// <summary>A name usable as a file name (invalid characters become '_').</summary>
-    public static string SafeFileName(string name, string fallback = "imported")
-    {
-        if (string.IsNullOrWhiteSpace(name)) return fallback;
-        var invalid = Path.GetInvalidFileNameChars();
-        var chars = name.Trim().Select(c => invalid.Contains(c) ? '_' : c).ToArray();
-        string result = new string(chars).Trim('.', ' ');
-        return result.Length == 0 ? fallback : result;
-    }
-
     /// <summary>Reads a glTF file off the UI thread (tracked, so diagnostic runs wait for it).</summary>
     public static async Task<GltfDocument> ReadAsync(string path, CancellationToken cancellationToken = default)
     {

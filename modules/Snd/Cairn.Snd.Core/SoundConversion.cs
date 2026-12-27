@@ -33,6 +33,11 @@ public sealed record SoundConvertOptions
     public bool WriteLoop { get; init; } = true;
     /// <summary>The Ogg Vorbis quality, -0.1 to 1.0 (0.5 is oggenc's "-q 5"); ignored for WAV.</summary>
     public float Quality { get; init; } = OggVorbisWriter.DefaultQuality;
+
+    /// <summary>A quality clamped to -0.1..1.0 and rounded to steps of 0.1, as the app's slider gives it (NaN gives the default).</summary>
+    public static float SnapQuality(double quality) =>
+        double.IsNaN(quality) ? OggVorbisWriter.DefaultQuality
+            : (float)Math.Round(Math.Clamp(quality, OggVorbisWriter.MinQuality, OggVorbisWriter.MaxQuality), 1);
 }
 
 /// <summary>The outcome of converting one sound.</summary>
@@ -56,6 +61,27 @@ public sealed record SoundConvertResult(string SourceName, string OutputName, by
 /// <summary>Converts decoded sounds to the output formats and says what was approximated.</summary>
 public static class SoundConversion
 {
+    private static readonly ConversionTargetInfo Wav =
+        new(".wav", "WAV (.wav)", "16-bit PCM WAVE, the decoded sound exactly (with its loop): into its packfile, next to it or into a folder", false);
+    private static readonly ConversionTargetInfo Ogg =
+        new(".ogg", "Ogg Vorbis (.ogg)", "Compressed Ogg Vorbis at the quality you choose: into its packfile, next to it or into a folder", true);
+
+    /// <summary>
+    /// WAV and Ogg Vorbis for every sound Cairn decodes, except the source's own extension (the output never takes its
+    /// place). Whether the Ogg encoder loads is for the caller to look at (<see cref="OggVorbisWriter.IsAvailable"/>).
+    /// </summary>
+    public static IReadOnlyList<ConversionTargetInfo> TargetsFor(string sourceName) => SoundDecoder.CanDecode(sourceName)
+        ? [.. new[] { Wav, Ogg }.Where(t => !Path.GetExtension(sourceName).Equals(t.Extension, StringComparison.OrdinalIgnoreCase))]
+        : [];
+
+    /// <summary>The format of an extension (".wav", ".ogg"), or null.</summary>
+    public static SoundOutputFormat? FormatOf(string extension) => extension?.ToLowerInvariant() switch
+    {
+        ".wav" => SoundOutputFormat.Wav,
+        ".ogg" => SoundOutputFormat.Ogg,
+        _ => null,
+    };
+
     /// <summary>The extension of a format (".wav").</summary>
     public static string ExtensionOf(SoundOutputFormat format) => format switch
     {
@@ -209,6 +235,26 @@ public static class SoundConversion
         foreach (var p in sound.Problems.Where(p => p.Severity != SoundSeverity.Info || p.Code is "SND012" or "SND020" or "SND031"))
             notes.Add($"Source {p.Code}: {p.Message}");
         return notes;
+    }
+
+    /// <summary>Which of a batch's sounds keeps an output name they share: the lowest, a .wav (what the game plays) before an .ogg before the rest.</summary>
+    public static int BatchRank(string sourceName) => Path.GetExtension(sourceName).ToLowerInvariant() switch { ".wav" => 0, ".ogg" => 1, _ => 2 };
+
+    /// <summary>
+    /// Leaves out all but one of the converted sounds that share an output name (x.wav and x.aif both give x.ogg): the
+    /// one from a .wav (what the game plays), else the first; the others are reported, as the mesh batch does.
+    /// </summary>
+    public static void LeaveOutNameClashes(IList<SoundConvertResult> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        foreach (var group in results.Select((r, i) => (Result: r, Index: i)).Where(p => p.Result.Succeeded).GroupBy(p => p.Result.OutputName, StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            if (group.Count() < 2) continue;
+            var keep = group.OrderBy(p => BatchRank(p.Result.SourceName)).ThenBy(p => p.Index).First();
+            foreach (var (r, i) in group)
+                if (i != keep.Index)
+                    results[i] = r with { Bytes = null, Skipped = true, Error = $"{keep.Result.SourceName} also makes {r.OutputName} and is converted instead; this one was left out" };
+        }
     }
 
     /// <summary>"Converted 12 sounds to WAV; 2 left out (see the report); 1 could not be converted." for a batch.</summary>

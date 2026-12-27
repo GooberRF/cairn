@@ -59,7 +59,7 @@ public sealed record ObjSource(ObjDocument Obj, MtlDocument Materials, IReadOnly
 /// </summary>
 public static class ObjMeshImport
 {
-    /// <summary>Reads an .obj file and the .mtl files it names (beside it, or by the stored path).</summary>
+    /// <summary>Reads an .obj file and the .mtl files it names, from its own folder and below only.</summary>
     /// <exception cref="AssetFormatException">The .obj is damaged.</exception>
     /// <exception cref="IOException">The .obj cannot be read.</exception>
     public static ObjSource ReadFile(string path)
@@ -84,7 +84,8 @@ public static class ObjMeshImport
         var missing = new List<string>();
         foreach (string library in obj.MaterialLibraries)
         {
-            string name = new MtlTextureMap(library).FileName;
+            // without the drive of a "C:name.mtl" too, which would lead out of the folder
+            string name = Path.GetFileName(library);
             byte[]? data = null;
             try { data = readSibling?.Invoke(name); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AssetFormatException) { }
@@ -105,6 +106,10 @@ public static class ObjMeshImport
         }
         return new ObjSource(obj, merged, missing);
     }
+
+    /// <summary>What is said of a material library that an .obj names and that could not be read; the levels module says it too.</summary>
+    public static MeshImportIssue MissingLibrary(string library) => new(MeshImportSeverity.Warning, "MI021",
+        $"The material library '{library}' was not found or could not be read; texture names come from the material names.");
 
     /// <summary>True when the document carries Cairn's metadata lines (an export of a Cairn mesh).</summary>
     public static bool HasCairnMetadata(ObjDocument obj)
@@ -191,7 +196,7 @@ public static class ObjMeshImport
             if (options.UseMetadata) ReadMetadata();
             _kind = options.Kind ?? (options.KeepSkeletonFrom?.Kind == V3dKind.Character ? V3dKind.Character : _metadata ? MetadataKind(obj) ?? V3dKind.StaticMesh : V3dKind.StaticMesh);
             foreach (string library in missingLibraries)
-                Issue(MeshImportSeverity.Warning, "MI021", $"The material library '{library}' was not found or could not be read; texture names come from the material names.");
+                _issues.Add(MissingLibrary(library));
 
             var submeshes = new Dictionary<string, SubmeshInfo>(StringComparer.Ordinal);
             var order = new List<string>();
@@ -216,7 +221,8 @@ public static class ObjMeshImport
 
             ImmutableArray<V3dBone> bones = [];
             ImmutableArray<V3dCollisionSphere> spheres = [];
-            ImmutableArray<V3dPropPoint> props = [.. _metaProps];
+            // one on a bone is placed relative to it, and OBJ holds no bones: it cannot be put on the mesh itself either
+            ImmutableArray<V3dPropPoint> props = [.. _metaProps.Where(p => p.ParentIndex == -1)];
             if (_kind == V3dKind.Character)
             {
                 if (options.KeepSkeletonFrom is { } keep)
@@ -234,6 +240,8 @@ public static class ObjMeshImport
                 }
                 else Issue(MeshImportSeverity.Warning, "MI017", "A character was asked for but OBJ has no skeleton; the mesh gets no bones. Keep the skeleton of an open character mesh, or build a static mesh (.v3m).");
             }
+            if (bones.IsEmpty && _metaProps.Where(p => p.ParentIndex != -1).Select(p => $"'{p.Name.Text}'").ToList() is { Count: > 0 } onBones)
+                Issue(MeshImportSeverity.Warning, "MI026", $"{Plural(onBones.Count, "prop point was", "prop points were")} left out ({string.Join(", ", onBones.Take(6))}{(onBones.Count > 6 ? ", …" : "")}). The exported mesh has {(onBones.Count == 1 ? "it" : "them")} on its bones, and this mesh has no bones.");
 
             var description = new V3dMeshDescription
             {

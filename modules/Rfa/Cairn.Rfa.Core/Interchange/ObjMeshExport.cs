@@ -50,6 +50,16 @@ public sealed record ObjMeshExportResult(ObjDocument Obj, MtlDocument Mtl, Immut
         files.AddRange(Images.Select(i => Path.Combine(folder, i.FileName)));
         return files;
     }
+
+    /// <summary>What to check about the result, as lines to show, each thing said once.</summary>
+    public IReadOnlyList<string> Notes()
+    {
+        var notes = new List<string>();
+        if (MissingTextures.Length > 0)
+            notes.Add($"Textures not found or not decodable (the .mtl names the RF texture): {string.Join(", ", MissingTextures)}");
+        notes.AddRange(Warnings.Where(w => !w.StartsWith("Texture '", StringComparison.Ordinal)));
+        return notes;
+    }
 }
 
 /// <summary>
@@ -70,6 +80,13 @@ public static class ObjMeshExport
         options ??= new ObjMeshExportOptions();
         if (options.Lod is < 0) throw new ArgumentException("The LOD index cannot be negative.", nameof(options));
         return new Exporter(mesh, options).Run();
+    }
+
+    /// <summary>The files <see cref="WriteFiles"/> writes, without writing them: the .obj named <paramref name="fileName"/>, its .mtl and the PNG textures.</summary>
+    public static IReadOnlyList<(string Name, byte[] Bytes)> Files(string fileName, ObjMeshExportResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return [.. ObjWriter.Files(fileName, result.Obj, result.Mtl), .. result.Images.Select(i => (i.FileName, i.Png))];
     }
 
     /// <summary>

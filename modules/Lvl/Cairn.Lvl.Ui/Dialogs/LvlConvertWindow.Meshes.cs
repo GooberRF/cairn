@@ -10,7 +10,7 @@ namespace Cairn.Lvl.Ui.Dialogs;
 public sealed partial class LvlConvertWindow
 {
     /// <summary>The levels of detail offered for meshes (a submesh with fewer uses its last one).</summary>
-    private const int MaxOfferedLod = 5;
+    private const int MaxOfferedLod = RfgImportOptions.MaxOfferedLod;
 
     private readonly Dictionary<RfgBrushKind, RadioButton> _brushKinds = [];
     private readonly ComboBox _lod = new() { MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 0) };
