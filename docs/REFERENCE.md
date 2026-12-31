@@ -3482,7 +3482,7 @@ A virtual slot's own parameters, scroll and colour replace its slot's.
 |---|---|---|
 | `[normal]` `texture` | The `n` image | Green is turned round: the games' normal maps have green down the image, Alpine Faction's up. |
 | `[specular]` `texture` | The brightness of the `s` image; without one, the image's alpha | Only for a shader with a specular map; one that shines evenly gives a section without `texture`. An image of one value goes into `strength`. |
-| `[specular]` `strength`, `gloss` | `specscale` and, in Tesseract, `gloss` | Approximate. Sauerbraten: the mean of `specscale` / 2, gloss 32. Tesseract: `specscale` (at most 2) × 0.35, 0.5 or 0.65 and gloss 20, 88 or 128 for its gloss 0, 1 or 2. |
+| `[specular]` `strength`, `gloss` | `specscale` and, in Tesseract, `gloss` | Approximate. Sauerbraten: the mean of `specscale` / 12 (its usual 6 gives 0.5), gloss 32. Tesseract: `specscale` (at most 2) × 0.35, 0.5 or 0.65 and gloss 20, 88 or 128 for its gloss 0, 1 or 2. |
 | `[height]` `texture` | The red of the `z` image; without one, the normal map's alpha | White is the surface. Turned round for a negative `parallaxscale`. |
 | `[height]` `scale` | `parallaxscale`, its first number | Approximate: the depth of black as a part of one repeat, at most 0.25. The second number (a shift outwards) is left out. |
 | `[glow]` | The `g` image, `glowcolor`, `pulseglowcolor`, `pulseglowspeed` | Colours above full brightness go into `strength` (at most 8). |

@@ -202,7 +202,7 @@ public static class CubeLevelInfo
         Kind("Normal maps", m.Normal, "green turned round, since the source game's points down the image; else as they are");
         string shine = tess
             ? "strength is specscale (at most 2) times 0.35, 0.5 or 0.65 and gloss 20, 88 or 128 for the source game's gloss 0, 1 or 2"
-            : "strength is half of specscale and gloss 32, the source game's power";
+            : "strength is specscale divided by 12 and gloss 32, the source game's power";
         Kind("Specular maps", m.SpecMap, "approximate: " + shine);
         Kind("Even shine without a map", m.EvenShine, "approximate: " + shine);
         Kind("Height maps", m.Height, "approximate: scale is the depth of the source game's parallaxscale, at most 0.25; its shift outwards is left out");

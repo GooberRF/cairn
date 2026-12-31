@@ -48,6 +48,9 @@ internal sealed partial class CubeTextureSet
     /// <summary>The gloss of Sauerbraten's shine: its shaders raise the highlight to the 32nd power.</summary>
     private const double SauerbratenGloss = 32;
 
+    /// <summary>What Sauerbraten's <c>specscale</c> is divided by: the two games light walls differently, so its usual 6 is scaled to 0.5, in the usual range for the strength.</summary>
+    private const double SauerbratenSpecScaleDivisor = 12;
+
     /// <summary>
     /// The gloss that looks like each of Tesseract's three gloss levels: 5, 22 and 39 as powers of the reflected
     /// direction, about four times that as powers of the half direction Alpine Faction uses (at most 128).
@@ -187,7 +190,7 @@ internal sealed partial class CubeTextureSet
             }
             else
             {
-                strength = Math.Max(0, (scale.X + scale.Y + scale.Z) / 3 / 2);
+                strength = Math.Max(0, (scale.X + scale.Y + scale.Z) / 3 / SauerbratenSpecScaleDivisor);
                 gloss = SauerbratenGloss;
             }
             string? map = null;

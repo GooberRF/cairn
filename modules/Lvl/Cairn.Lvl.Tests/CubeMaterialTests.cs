@@ -273,7 +273,7 @@ public sealed class CubeMaterialTests : IDisposable
             "[render]", "scroll_u = 0.5", "scroll_v = -0.25", "color = \"FF8000\"", "",
             "[normal]", "texture = \"wall_n.tga\"", "",
             "[glow]", "texture = \"wall_g.tga\"", "color = \"FF8000\"", "pulse_speed = 2", "pulse_color = \"0000FF\"", "",
-            "[specular]", "texture = \"wall_s.tga\"", "strength = 1.5", "gloss = 32", "",
+            "[specular]", "texture = \"wall_s.tga\"", "strength = 0.25", "gloss = 32", "",
             "[height]", "texture = \"wall_z.tga\"", "scale = 0.1", "",
             "[[frame]]", "file = \"wall.tga\""), text);
 
@@ -325,22 +325,22 @@ public sealed class CubeMaterialTests : IDisposable
         // no specular or height image: the diffuse image's and the normal map's alpha
         var p = Prepare(Make("setshader bumpspecmapparallaxworld\ntexture 0 wall_a.tga\ntexture n wall_n.tga"));
         string text = Assert.Single(Check(p)).Value;
-        Assert.Contains("[specular]\r\ntexture = \"wall_a_2.tga\"\r\nstrength = 3\r\ngloss = 32\r\n", text, StringComparison.Ordinal);
+        Assert.Contains("[specular]\r\ntexture = \"wall_a_2.tga\"\r\nstrength = 0.5\r\ngloss = 32\r\n", text, StringComparison.Ordinal);
         Assert.Contains("[height]\r\ntexture = \"wall_n_2.tga\"\r\nscale = 0.06\r\n", text, StringComparison.Ordinal);
         Assert.Equal((byte)90, Side(p, "wall_a_2.tga").Get(2, 0).R);
         Assert.Equal((byte)135, Side(p, "wall_n_2.tga").Get(0, 2).R);
 
         // no alpha at all: full even shine, and no relief
         text = One("setshader bumpspecmapparallaxworld\ntexture 0 wall.tga\ntexture n flat_n.tga");
-        Assert.Contains("[specular]\r\nstrength = 3\r\ngloss = 32\r\n", text, StringComparison.Ordinal);
+        Assert.Contains("[specular]\r\nstrength = 0.5\r\ngloss = 32\r\n", text, StringComparison.Ordinal);
         Assert.DoesNotContain("[height]", text, StringComparison.Ordinal);
         // a map of one value is a strength
         text = One("setshader bumpspecmapworld\ntexture 0 wall.tga\ntexture n wall_n.tga\ntexture s grey.tga");
-        Assert.Contains("[specular]\r\nstrength = 0.6\r\ngloss = 32\r\n", text, StringComparison.Ordinal);
+        Assert.Contains("[specular]\r\nstrength = 0.1\r\ngloss = 32\r\n", text, StringComparison.Ordinal);
         // and a black one is nothing
         Assert.DoesNotContain("[specular]", One("setshader bumpspecmapworld\ntexture 0 wall.tga\ntexture n wall_n.tga\ntexture s black.tga"), StringComparison.Ordinal);
         // even shine by the shader's own default
-        Assert.Contains("[specular]\r\nstrength = 0.5\r\ngloss = 32\r\n", One("setshader bumpspecworld\ntexture 0 wall.tga\ntexture n wall_n.tga"), StringComparison.Ordinal);
+        Assert.Contains("[specular]\r\nstrength = 0.0833\r\ngloss = 32\r\n", One("setshader bumpspecworld\ntexture 0 wall.tga\ntexture n wall_n.tga"), StringComparison.Ordinal);
     }
 
     private static bool HasAlpha(CubePrepared p, string name) =>
@@ -407,7 +407,7 @@ public sealed class CubeMaterialTests : IDisposable
     [InlineData("setshader pulseglowworld\nsetshaderparam pulseglowspeed 0\nsetshaderparam pulseglowcolor 0 1 0", "[glow]|texture = \"wall_g.tga\"|color = \"00FF00\"||")]
     [InlineData("setshader pulseglowworld\nsetshaderparam pulseglowspeed 50\nsetshaderparam pulseglowcolor 4 0 0", "[glow]|texture = \"wall_g.tga\"|strength = 4|color = \"404040\"|pulse_speed = 20|pulse_color = \"FF0000\"|")]
     // strength within the range
-    [InlineData("setshader bumpspecworld\nsetshaderparam specscale 90 90 90", "[specular]|strength = 8|gloss = 32|")]
+    [InlineData("setshader bumpspecworld\nsetshaderparam specscale 120 120 120", "[specular]|strength = 8|gloss = 32|")]
     public void Parameters_become_values_in_range(string shader, string expected) =>
         Assert.Contains(expected.Replace("|", "\r\n", StringComparison.Ordinal), One(shader + "\ntexture 0 wall.tga\ntexture n wall_n.tga\ntexture z wall_z.tga\ntexture g wall_g.tga"), StringComparison.Ordinal);
 
@@ -460,7 +460,7 @@ public sealed class CubeMaterialTests : IDisposable
         // 1 the slot; 2 scrolls; 3 is coloured and has its own shine; 4 only scaled, so it is 1's file; 5 the plain slot
         var map = Room(2, 3, 4).DefaultVSlots(2)
             .VSlot(16, 1, scroll: new Vector2(0.001f, 0))
-            .VSlot(1 | 128, 2, color: new Vector3(0, 1, 1), parameters: [("specscale", new Vector4(2, 2, 2, 0))])
+            .VSlot(1 | 128, 2, color: new Vector3(0, 1, 1), parameters: [("specscale", new Vector4(12, 12, 12, 0))])
             .VSlot(2, 3, 2).DefaultVSlots(1);
         var p = Prepare(install, map);
         var files = Check(p);
