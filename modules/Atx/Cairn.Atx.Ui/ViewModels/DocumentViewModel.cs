@@ -140,9 +140,20 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable, C
             StartFirstParse(text);
         }
         else Reparse(_parse);
-        // Start on the first frame so the preview and inspector have something to show.
-        if (Frames.Rows.Count > 0) Frames.SelectRange(0, 1);
+        SelectFirstFrame();
         StartWatching();
+    }
+
+    /// <summary>
+    /// Starts on the first frame so the inspector has something to show. Selecting a frame also takes the
+    /// preview to it, but a file just opened shows the frame the game would start on.
+    /// </summary>
+    private void SelectFirstFrame()
+    {
+        if (Frames.Rows.Count == 0 || Frames.SelectedIndices.Count > 0) return;
+        int start = Preview.CurrentIndex;
+        Frames.SelectRange(0, 1);
+        Preview.Seek(start, pause: true);
     }
 
     /// <summary>
@@ -174,8 +185,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable, C
                         && string.Equals(task.Result.Text, Document.Text, StringComparison.Ordinal)
                             ? task.Result
                             : null);
-                    if (Frames.Rows.Count > 0 && Frames.SelectedIndices.Count == 0)
-                        Frames.SelectRange(0, 1);
+                    SelectFirstFrame();
                 })),
                 System.Threading.Tasks.TaskScheduler.Default);
     }
@@ -301,6 +311,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable, C
                     "the header is written as an inline table instead of a [header] section",
                 NonCanonicalReason.HeaderAsDottedKeys =>
                     "the header values are written as dotted keys instead of a [header] section",
+                NonCanonicalReason.SectionAsInlineTable =>
+                    "the render or detail settings are written as an inline table instead of a section",
+                NonCanonicalReason.SectionAsDottedKeys =>
+                    "the render or detail settings are written as dotted keys instead of a section",
                 NonCanonicalReason.DottedKeyInTable => "a value is written as a dotted key",
                 NonCanonicalReason.SubTable => "the file contains a sub-table",
                 _ => "the file does not use the standard layout",
@@ -353,6 +367,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable, C
                 AtxAnimationMode.Static => "does not animate",
                 AtxAnimationMode.PingPong => time + " there and back",
                 AtxAnimationMode.PlayOnce => time + " to play through",
+                AtxAnimationMode.Random => "random order",
                 _ => time + " per loop",
             };
         }
@@ -1462,7 +1477,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable, C
                 OpenSearchSettings();
                 break;
             case QuickFixKind.LocateFile:
-                LocateFile(fix.Payload, diagnostic.FrameIndex, diagnostic.Key);
+                LocateFile(fix.Payload, diagnostic.FrameIndex, diagnostic.Key, diagnostic.Scope);
                 break;
         }
     }
@@ -1489,7 +1504,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable, C
         // the problem the user clicked no longer exists.
         var live = Diagnostics.FirstOrDefault(d =>
             d.Code == diagnostic.Code && d.FrameIndex == diagnostic.FrameIndex
-            && string.Equals(d.Key, diagnostic.Key, StringComparison.Ordinal));
+            && d.Scope == diagnostic.Scope && string.Equals(d.Key, diagnostic.Key, StringComparison.Ordinal));
         var replacement = live?.QuickFixes.FirstOrDefault(f =>
             f.Kind == QuickFixKind.Edit && string.Equals(f.Title, fix.Title, StringComparison.Ordinal));
         if (replacement is not null) ApplyEdits(replacement.Apply());
@@ -1537,7 +1552,17 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable, C
         LocateFile(name, null, AtxSchema.KeyAlphaMask);
     }
 
-    private void LocateFile(string? missingName, int? frameIndex, string? key)
+    /// <summary>Points the detail texture or one of the maps at an image the user picks.</summary>
+    /// <param name="scope">The section that names it, one of <see cref="AtxSchema.MapScopes"/>.</param>
+    public void LocateMap(AtxKeyScope scope)
+    {
+        if (!CanEditValues) return;
+        string? name = _model?.Maps.First(m => m.Scope == scope).EffectiveTexture;
+        if (string.IsNullOrEmpty(name)) return;
+        LocateFile(name, null, AtxSchema.KeyTexture, scope);
+    }
+
+    private void LocateFile(string? missingName, int? frameIndex, string? key, AtxKeyScope scope = AtxKeyScope.Header)
     {
         // Only the bare name goes into the picker, and only when it is a usable file name. The
         // value comes out of the .atx, which may have been written by anyone: a "file" of
@@ -1561,6 +1586,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable, C
             else if (key == AtxSchema.KeyAlphaMask)
             {
                 Edit(editor => editor.SetHeaderValue(AtxSchema.KeyAlphaMask, AtxValue.String(chosenName)));
+            }
+            else if (key == AtxSchema.KeyTexture)
+            {
+                Edit(editor => editor.SetTableValue(scope, AtxSchema.KeyTexture, AtxValue.String(chosenName)));
             }
         }
 

@@ -206,9 +206,9 @@
       <Border Grid.Column="2" Style="{StaticResource PaneBorder}" ClipToBounds="True">
         <Grid>
           <Grid.RowDefinitions>
-            <!-- The preview carries a canvas, a transport and a readout, so it needs the
-                 larger share and a minimum tall enough for all three. -->
-            <RowDefinition x:Name="PreviewRow" Height="1.4*" MinHeight="266" />
+            <!-- The preview carries a canvas, a transport, the light and a readout, so it needs the
+                 larger share and a minimum tall enough for all four. -->
+            <RowDefinition x:Name="PreviewRow" Height="1.4*" MinHeight="296" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="1*" MinHeight="132" />
           </Grid.RowDefinitions>

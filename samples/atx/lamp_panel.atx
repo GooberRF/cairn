@@ -1,0 +1,34 @@
+# lamp_panel.atx — metal tiles with lamps that pulse: the [normal], [glow], [specular] and [height] sections.
+# They and the color of [render] are in Alpine Faction 1.6.0 and later. One image needs no [header].
+
+[render]
+# Slightly blue. FFFFFF would change nothing.
+color = "DCE6FF"
+
+[normal]
+# Which way each point faces: red to the right, green up, blue out of the surface.
+texture = "lamp_panel_n.tga"
+strength = 1.2
+
+[glow]
+# White where the lamps are and black elsewhere; the colours come from below.
+texture = "lamp_panel_g.tga"
+color = "FF7A1E"
+
+# Once every two seconds, between a dim red and the colour above.
+pulse_speed = 0.5
+pulse_color = "401004"
+
+[specular]
+# The fronts of the tiles shine and the joints hardly do. Without a texture everything would.
+texture = "lamp_panel_s.tga"
+strength = 0.6
+gloss = 32
+
+[height]
+# White is the surface and black the deepest.
+texture = "lamp_panel_h.tga"
+scale = 0.03
+
+[[frame]]
+file = "lamp_panel_c.tga"

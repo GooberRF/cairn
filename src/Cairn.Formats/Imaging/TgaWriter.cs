@@ -60,6 +60,25 @@ public static class TgaWriter
         return bytes;
     }
 
+    /// <summary>Encodes an 8-bit greyscale TGA (image type 3), for images only one channel of is used.</summary>
+    /// <param name="width">Image width.</param>
+    /// <param name="height">Image height.</param>
+    /// <param name="grey">One byte per pixel, the top row first.</param>
+    public static byte[] WriteGrey(int width, int height, ReadOnlySpan<byte> grey)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (grey.Length != (long)width * height) throw new ArgumentException("There must be one byte per pixel.", nameof(grey));
+        var bytes = new byte[HeaderSize + grey.Length];
+        bytes[2] = 3;                                   // uncompressed greyscale
+        WriteUInt16(bytes, 12, width);
+        WriteUInt16(bytes, 14, height);
+        bytes[16] = 8;
+        for (int y = 0; y < height; y++)
+            grey.Slice(y * width, width).CopyTo(bytes.AsSpan(HeaderSize + (height - 1 - y) * width));
+        return bytes;
+    }
+
     /// <summary>
     /// The engine pixel format a file written by <see cref="Write"/> will be read back as, which is
     /// what <see cref="TgaCodec.Probe"/> reports and what the linter compares frames by.

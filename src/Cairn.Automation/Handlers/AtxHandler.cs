@@ -49,19 +49,25 @@ public sealed class AtxHandler : ITextHandler
         json["frames"] = model.Frames.Count;
         json["animationMode"] = AtxSchema.AnimationModeLabel(header.EffectiveAnimationMode);
         json["frameTimeMs"] = header.EffectiveFrameTimeMs;
-        json["cycleMs"] = AtxPlayback.CycleDurationMs(model);
+        // Random never repeats itself, so for it this is the time all frames take together
+        json[header.EffectiveAnimationMode == AtxAnimationMode.Random ? "allFramesMs" : "cycleMs"] = AtxPlayback.CycleDurationMs(model);
         if (detail == DetailLevel.Brief) return json;
 
         json["initiallyOn"] = header.EffectiveInitiallyOn;
+        if (header.RandomStart is not null) json["randomStart"] = header.EffectiveRandomStart;
         json["pixelFormat"] = header.EffectiveFormat;
         json["alphaMask"] = header.EffectiveAlphaMask;
         json["material"] = header.EffectiveMaterial;
+        if (model.Render.IsPresent) json["render"] = Render(model.Render);
+        var maps = model.Maps.Where(m => m.IsPresent).ToDictionary(m => m.Scope, Map);
+        foreach (var (scope, settings) in maps) json[AtxSchema.TableName(scope)] = settings;
         json["standardLayout"] = parse.IsCanonical;
         if (detail == DetailLevel.Full)
         {
             var assets = AtxAssetLinter.Analyze(parse, session.ResolverFor(file), Options(file));
             if (assets.EffectiveFormat is { } format) json["storedFormat"] = Cairn.Formats.Imaging.EngineFormats.DisplayName(format);
             if (assets.Mask is { } mask) json["mask"] = Image(mask, new JsonObject());
+            foreach (var (scope, image) in assets.Maps) maps[scope]["image"] = Image(image, new JsonObject());
             json["frameList"] = new JsonArray([.. assets.Frames.Select(f =>
             {
                 var frame = Image(f, new JsonObject { ["frame"] = f.Index });
@@ -70,8 +76,54 @@ public sealed class AtxHandler : ITextHandler
                 return frame;
             })]);
         }
-        json["references"] = JsonOutput.Array(model.Frames.Select(f => f.EffectiveFile).Append(header.EffectiveAlphaMask)
-            .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase));
+        json["references"] = JsonOutput.Array(model.ReferencedImages);
+        return json;
+    }
+
+    /// <summary>What the game uses for each setting of [render], the ones the file leaves out included.</summary>
+    private static JsonObject Render(AtxRender render) => new()
+    {
+        ["wrapU"] = AtxSchema.WrapToken(render.EffectiveWrapU),
+        ["wrapV"] = AtxSchema.WrapToken(render.EffectiveWrapV),
+        ["filter"] = AtxSchema.FilterToken(render.EffectiveFilter),
+        ["scrollU"] = render.EffectiveScrollU,
+        ["scrollV"] = render.EffectiveScrollV,
+        ["selfIllumination"] = render.EffectiveSelfIllumination,
+        ["alphaTest"] = render.EffectiveAlphaTest,
+        ["color"] = render.EffectiveColor.ToString(),
+    };
+
+    /// <summary>What the game uses for each setting of a section that names an image.</summary>
+    private static JsonObject Map(AtxMap map)
+    {
+        var json = new JsonObject { ["enabled"] = map.EffectiveEnabled };
+        // the game reads nothing more of a section that is off or that it leaves out
+        if (map.IsDropped) json["ignored"] = true;
+        if (!map.IsUsed) return json;
+        if (map.EffectiveTexture is { } texture) json["texture"] = texture;
+        switch (map)
+        {
+            case AtxDetail detail:
+                json["scale"] = detail.EffectiveScale;
+                json["strength"] = detail.EffectiveStrength;
+                break;
+            case AtxNormal normal:
+                json["strength"] = normal.EffectiveStrength;
+                break;
+            case AtxGlow glow:
+                json["strength"] = glow.EffectiveStrength;
+                json["color"] = glow.EffectiveColor.ToString();
+                json["pulseSpeed"] = glow.EffectivePulseSpeed;
+                json["pulseColor"] = glow.EffectivePulseColor.ToString();
+                break;
+            case AtxSpecular specular:
+                json["strength"] = specular.EffectiveStrength;
+                json["gloss"] = specular.EffectiveGloss;
+                break;
+            case AtxHeight height:
+                json["scale"] = height.EffectiveScale;
+                break;
+        }
         return json;
     }
 
@@ -122,7 +174,7 @@ public sealed class AtxHandler : ITextHandler
     {
         ArgumentNullException.ThrowIfNull(findings);
         var notes = new List<string>();
-        if (!session.HasAssetSources && findings.Any(f => f.Code is AtxRules.FrameImageNotFound or AtxRules.MaskNotFound))
+        if (!session.HasAssetSources && findings.Any(f => f.Code is AtxRules.FrameImageNotFound or AtxRules.MaskNotFound or AtxRules.DetailTextureNotFound or AtxRules.MapNotFound))
             notes.Add("Animated textures: images were looked for only next to the file, because there is no game folder and no search folder. One reported as not found may be in the game. Give --game-dir or --search.");
         var encoding = Decode(file).Encoding;
         if (encoding is not (AtxFileEncoding.Utf8 or AtxFileEncoding.Utf8Bom))

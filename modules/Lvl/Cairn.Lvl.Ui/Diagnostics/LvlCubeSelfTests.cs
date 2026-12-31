@@ -170,9 +170,10 @@ internal static class LvlCubeSelfTests
         level.Close();
 
         // the settings shape: the scale is kept per game, a damaged value falls back
-        var chosen = new CubeConvertOptions { Scale = 0.2f, DetailLevel = 8, CopyTextures = false, Objects = LvlObjectKinds.Lights };
+        var chosen = new CubeConvertOptions { Scale = 0.2f, DetailLevel = 8, CopyTextures = false, MaterialMaps = false, Objects = LvlObjectKinds.Lights };
         var dto = new LvlSettings.CubeDto().With(CubeGame.Tesseract, chosen);
         ctx.Check(dto.ToOptions(CubeGame.Tesseract) == chosen, "the Cube engine options survive the settings round trip");
+        ctx.Check(new LvlSettings.CubeDto().ToOptions(CubeGame.Sauerbraten).MaterialMaps, "material maps and scrolling are on until turned off");
         ctx.Check(dto.ToOptions(CubeGame.Sauerbraten).Scale is null, "a scale chosen for one game is not used for another");
         ctx.Check(new LvlSettings.CubeDto().With(CubeGame.Sauerbraten, chosen with { Scale = CubeConvertOptions.SauerbratenScale }).SauerbratenScale is null, "the game's own scale is not stored");
         ctx.Check(new LvlSettings.CubeDto { DetailLevel = 3, TesseractScale = float.NaN }.ToOptions(CubeGame.Tesseract) is { DetailLevel: 1, Scale: null }, "damaged settings fall back to the defaults");

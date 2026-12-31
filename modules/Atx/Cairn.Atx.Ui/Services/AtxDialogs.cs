@@ -91,8 +91,12 @@ public sealed class AtxDialogs
         using (ModalScope.Enter()) return dialog.ShowDialog(Owner) == true ? dialog.FileNames : [];
     }
 
+    /// <summary>Self-test hook: when set, answers the image picker without showing it.</summary>
+    internal Func<string?>? ImageFileAnswer { get; set; }
+
     public string? OpenImageFile(string? initialFolder, string title, string? suggestedName = null)
     {
+        if (ImageFileAnswer is { } answer) return answer();
         var dialog = new OpenFileDialog
         {
             Title = title,

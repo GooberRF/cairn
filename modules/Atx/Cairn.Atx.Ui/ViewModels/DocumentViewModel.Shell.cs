@@ -76,7 +76,8 @@ public sealed partial class DocumentViewModel : IDocumentContent
             if (Model is not null)
             {
                 items.Add(new($"{FrameCount} frame{(FrameCount == 1 ? "" : "s")}"));
-                items.Add(new($"Loop {FormatDuration(LoopDurationMs)}"));
+                items.Add(new(Model.Header.EffectiveAnimationMode == Cairn.Atx.Schema.AtxAnimationMode.Random
+                    ? "Random order" : $"Loop {FormatDuration(LoopDurationMs)}"));
             }
             items.Add(new($"Ln {CaretLine}, Col {CaretColumn}"));
             items.Add(new(LineEndingLabel));

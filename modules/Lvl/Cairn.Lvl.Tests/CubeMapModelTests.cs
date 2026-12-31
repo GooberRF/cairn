@@ -176,7 +176,7 @@ public sealed class CubeMapModelTests
     // ---------------------------------------------------------------- conversion
 
     /// <summary>A game install in a temporary folder, deleted after the test.</summary>
-    private sealed class Install : IDisposable
+    internal sealed class Install : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "cairn-c6-" + Guid.NewGuid().ToString("N")[..8]);
 

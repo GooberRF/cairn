@@ -21,10 +21,10 @@ namespace Cairn.Atx.Ui.Views;
 /// <item>the render loop — <c>CompositionTarget.Rendering</c> with a <see cref="Stopwatch"/> delta,
 /// attached only while the player is actually playing and the pane is actually on screen, so a
 /// background tab or a minimised window costs nothing;</item>
-/// <item>zoom arithmetic — Fit has to know the viewport, and the scaling mode flips to
-/// nearest-neighbour above 100 % so a magnified texel stays a square;</item>
-/// <item>tiling — three by three is nine <see cref="Image"/> cells sharing one frozen bitmap;</item>
-/// <item>wheel zoom and drag panning.</item>
+/// <item>zoom arithmetic — Fit has to know the viewport;</item>
+/// <item>handing the frame and the file's surface settings to the
+/// <see cref="Cairn.Atx.Ui.Controls.TextureSurface"/> that draws them;</item>
+/// <item>wheel zoom, drag panning and dragging the light.</item>
 /// </list>
 /// </summary>
 public partial class PreviewView : UserControl
@@ -48,6 +48,7 @@ public partial class PreviewView : UserControl
     private Point _panOrigin;
     private Vector _panOffset;
     private bool _panning;
+    private bool _movingLight;
 
     public PreviewView()
     {
@@ -68,6 +69,9 @@ public partial class PreviewView : UserControl
         Viewport.PreviewMouseLeftButtonDown += OnViewportMouseDown;
         Viewport.PreviewMouseMove += OnViewportMouseMove;
         Viewport.PreviewMouseLeftButtonUp += OnViewportMouseUp;
+        Viewport.PreviewMouseRightButtonDown += (_, e) => StartMovingLight(e);
+        Viewport.PreviewMouseRightButtonUp += (_, _) => StopMovingLight();
+        Viewport.LostMouseCapture += (_, _) => StopMovingLight();
         PlayerHost.PreviewMouseDown += (_, _) => Focus();
     }
 
@@ -136,7 +140,12 @@ public partial class PreviewView : UserControl
         {
             case nameof(PreviewViewModel.CurrentImage):
             case nameof(PreviewViewModel.Tile):
+            case nameof(PreviewViewModel.SurfaceSettings):
+            case nameof(PreviewViewModel.Maps):
                 UpdateVisual();
+                break;
+            case nameof(PreviewViewModel.ScrollOffsetU):
+                FrameImage.Scroll(_preview!.ScrollOffsetU, _preview.ScrollOffsetV);
                 break;
             case nameof(PreviewViewModel.Zoom):
                 SyncCombos();
@@ -272,37 +281,27 @@ public partial class PreviewView : UserControl
 
     // ── Canvas ────────────────────────────────────────────────────────────────
 
-    /// <summary>Re-points every tile at the current bitmap and repaints the background.</summary>
+    /// <summary>Hands the surface what it draws now and repaints the background.</summary>
     private void UpdateVisual()
     {
         if (_preview is null)
         {
-            FrameImage.Source = null;
+            FrameImage.Clear();
             return;
         }
 
         Surface.Background = _preview.BackgroundBrush;
 
         bool tile = _preview.Tile;
-        int cells = tile ? 9 : 1;
-        Tiles.Rows = tile ? 3 : 1;
-        Tiles.Columns = tile ? 3 : 1;
-        while (Tiles.Children.Count > cells) Tiles.Children.RemoveAt(Tiles.Children.Count - 1);
-        while (Tiles.Children.Count < cells)
-        {
-            Tiles.Children.Add(new Image { Stretch = Stretch.Fill, Focusable = false });
-        }
-
-        foreach (var child in Tiles.Children.OfType<Image>()) child.Source = _preview.CurrentImage;
+        FrameImage.Show(_preview.CurrentImage, _preview.SurfaceSettings, _preview.Maps, tile);
+        FrameImage.Scroll(_preview.ScrollOffsetU, _preview.ScrollOffsetV);
         AutomationProperties.SetName(
             FrameImage, tile ? "Composited frame, tiled three by three" : "Composited frame");
         UpdateLayoutScale();
     }
 
     /// <summary>
-    /// Sizes the surface for the chosen zoom (or works out what Fit means right now) and picks the
-    /// scaling mode: nearest-neighbour when magnifying, so texels stay square, and the high-quality
-    /// filter when shrinking, so a 512 px texture in a 200 px pane is still legible.
+    /// Sizes the surface for the chosen zoom, or works out what Fit means right now.
     /// </summary>
     private void UpdateLayoutScale()
     {
@@ -311,7 +310,7 @@ public partial class PreviewView : UserControl
         int height = _preview.ImageHeight;
         if (width <= 0 || height <= 0) return;
 
-        int repeat = _preview.Tile ? 3 : 1;
+        int repeat = _preview.Tile ? Controls.TextureSurface.TiledSpan : 1;
         double contentWidth = width * repeat;
         double contentHeight = height * repeat;
 
@@ -340,12 +339,6 @@ public partial class PreviewView : UserControl
 
         Surface.Width = Math.Max(1, Math.Round(contentWidth * scale));
         Surface.Height = Math.Max(1, Math.Round(contentHeight * scale));
-
-        var mode = scale > 1.001 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality;
-        foreach (var child in Tiles.Children.OfType<Image>())
-        {
-            RenderOptions.SetBitmapScalingMode(child, mode);
-        }
     }
 
     private void OnViewportWheel(object sender, MouseWheelEventArgs e)
@@ -357,7 +350,12 @@ public partial class PreviewView : UserControl
 
     private void OnViewportMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (Viewport.ScrollableWidth <= 0 && Viewport.ScrollableHeight <= 0) return;
+        if (_movingLight) return;
+        if (Viewport.ScrollableWidth <= 0 && Viewport.ScrollableHeight <= 0)
+        {
+            StartMovingLight(e);
+            return;
+        }
         _panning = true;
         _panOrigin = e.GetPosition(Viewport);
         _panOffset = new Vector(Viewport.HorizontalOffset, Viewport.VerticalOffset);
@@ -365,8 +363,37 @@ public partial class PreviewView : UserControl
         Viewport.Cursor = Cursors.SizeAll;
     }
 
+    /// <summary>With bumps or highlights, dragging moves the light; the right button does it on a picture that pans too.</summary>
+    private void StartMovingLight(MouseButtonEventArgs e)
+    {
+        if (_panning || _preview is not { HasLamp: true, HasImage: true }) return;
+        _movingLight = true;
+        Viewport.CaptureMouse();
+        Viewport.Cursor = Cursors.Cross;
+        FrameImage.ShowLamp = true;
+        MoveLight(e);
+        e.Handled = true;
+    }
+
+    private void MoveLight(MouseEventArgs e)
+    {
+        var at = e.GetPosition(FrameImage);
+        if (FrameImage.ActualWidth > 0 && FrameImage.ActualHeight > 0)
+            _preview?.MoveLight(at.X / FrameImage.ActualWidth, at.Y / FrameImage.ActualHeight);
+    }
+
+    private void StopMovingLight()
+    {
+        if (!_movingLight) return;
+        _movingLight = false;
+        FrameImage.ShowLamp = false;
+        Viewport.ReleaseMouseCapture();
+        Viewport.Cursor = Cursors.Arrow;
+    }
+
     private void OnViewportMouseMove(object sender, MouseEventArgs e)
     {
+        if (_movingLight) { MoveLight(e); return; }
         if (!_panning) return;
         var delta = e.GetPosition(Viewport) - _panOrigin;
         Viewport.ScrollToHorizontalOffset(_panOffset.X - delta.X);
@@ -375,6 +402,7 @@ public partial class PreviewView : UserControl
 
     private void OnViewportMouseUp(object sender, MouseButtonEventArgs e)
     {
+        StopMovingLight();
         if (!_panning) return;
         _panning = false;
         Viewport.ReleaseMouseCapture();

@@ -19,6 +19,7 @@ public class FuzzSliceTests
         Fuzz.Program.Reset();
         var watch = Stopwatch.StartNew();
         Fuzz.EditorFuzz.Run(Documents);
+        Fuzz.TableFuzz.Run(Documents);
         watch.Stop();
 
         Assert.True(Fuzz.Program.Cases > 0, "the harness checked nothing at all");

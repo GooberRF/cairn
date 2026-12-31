@@ -14,9 +14,16 @@ namespace Cairn.Lvl.Conversion;
 /// is assumed when an image is missing) and, when copying, decoded and written as that <c>.tga</c>. The sky (index 0)
 /// is named <see cref="SkyTexture"/>, a stock texture: never resolved to an image, copied, counted or reported, and no
 /// image of the map takes that name. Every name the conversion makes up (textures, skins, meshes) goes through
-/// <see cref="SideName"/>, which puts the name prefix first; stock names never do.
+/// <see cref="SideName"/>, which puts the name prefix first; stock names never do. With <paramref name="materialMaps"/>
+/// (needs <paramref name="copy"/> and <paramref name="materials"/>, what a texture index has besides its image), an index
+/// that has something the game's images alone do not show is named an <c>.atx</c> written beside them. The copy of an
+/// image never has an alpha channel, which Red Faction would take for transparency: the games ignore it on ordinary
+/// cubes (their shaders keep shine there). On a cube with the alpha material an index is named after a copy that is
+/// see-through as the game draws it (<see cref="PrepareSeeThrough"/>). A skin given to <see cref="PrepareImages"/>
+/// keeps its alpha.
 /// </summary>
-internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFiles? files, bool copy, string prefix = "")
+internal sealed partial class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFiles? files, bool copy, string prefix = "", Func<int, CubeFaceMaterial?>? materials = null,
+    bool materialMaps = true)
 {
     /// <summary>
     /// The longest texture name, extension included: the game keeps texture names in 31 characters and does not find a
@@ -42,9 +49,16 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
         public int Width = CubeUv.AssumedImageSize, Height = CubeUv.AssumedImageSize;
         public bool Found, Unreadable;
         public int Uses;
+
+        /// <summary>Its copy is written.</summary>
+        public bool Written;
+
+        /// <summary>It has an alpha channel that its copy lacks.</summary>
+        public bool LostAlpha;
     }
 
-    private readonly SortedSet<int> _used = [];
+    // the indices used on ordinary cubes, and on cubes with the alpha material
+    private readonly SortedSet<int> _used = [], _usedAlpha = [];
     private readonly Dictionary<int, (CubeFaceTexture Face, Image Image)> _byIndex = [];
     private readonly List<Image> _images = [];
     private readonly List<LvlSideFile> _sides = [];
@@ -56,14 +70,15 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
     /// <summary>The name prefix every name made here starts with (empty: none).</summary>
     public string Prefix { get; } = prefix;
 
-    /// <summary>Marks a texture index as used by some face.</summary>
-    public void Use(int index) => _used.Add(index);
+    /// <summary>Marks a texture index as used by some face; <paramref name="alpha"/>: of a cube with the alpha material.</summary>
+    public void Use(int index, bool alpha = false) => (alpha ? _usedAlpha : _used).Add(index);
 
     /// <summary>Resolves, names and (when copying) decodes every texture marked as used.</summary>
     public void Prepare(CancellationToken ct)
     {
         var byKey = _byKey;
-        foreach (int index in _used)
+        var plain = new HashSet<Image>();
+        foreach (int index in _used.Union(_usedAlpha).Order())
         {
             var face = resolve(index);
             if (face.IsSky)
@@ -80,6 +95,7 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
                 _images.Add(image);
             }
             image.Uses++;
+            if (_used.Contains(index)) plain.Add(image);
             _byIndex[index] = (face, image);
         }
         _images.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
@@ -87,11 +103,13 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
         foreach (var image in _images)
         {
             ct.ThrowIfCancellationRequested();
-            string stem = image.Path is { } path ? System.IO.Path.GetFileNameWithoutExtension(path) : "cube_" + int.Parse(image.Key[2..], CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
+            string stem = image.Path is { } path ? Stem(path) :"cube_" + int.Parse(image.Key[2..], CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
             if (stem.Length == 0) stem = "texture";
             image.Name = SideName(stem, Extension, taken, image.Path is { } source ? System.IO.Path.GetFileName(source) : stem + Extension);
-            if (image.Path is not null) Load(image);
+            if (image.Path is not null) Load(image, plain.Contains(image));
         }
+        PrepareSeeThrough(ct);
+        if (materials is not null && materialMaps && copy) PrepareMaterials(materials, ct);
     }
 
     /// <summary>
@@ -129,8 +147,9 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
 
     /// <summary>
     /// Names and (when copying) decodes images given by path after <see cref="Prepare"/> (map model skins), by the same
-    /// rules, in path order: an image the brushes already use keeps its name; a new one is named after
-    /// <paramref name="stems"/>' stem for it, made unique against every name so far.
+    /// rules but with the alpha they have, in path order: an image the brushes already use keeps its name unless its copy
+    /// lacks its alpha; a new one is named after <paramref name="stems"/>' stem for it, made unique against every name so
+    /// far.
     /// </summary>
     /// <param name="stems">Image paths relative to the install root and the stem each is to be named after.</param>
     /// <param name="ct">Stops the work.</param>
@@ -139,11 +158,15 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
         foreach (var (path, stem) in stems.OrderBy(s => s.Key, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
-            if (_byKey.ContainsKey("i:" + path)) continue;
+            if (_byKey.TryGetValue("i:" + path, out var used) && !used.LostAlpha)
+            {
+                EnsureWritten(used);
+                continue;
+            }
             var image = new Image("i:" + path, path);
             _byKey[image.Key] = image;
             image.Name = SideName(stem.Length > 0 ? stem : "texture", Extension, _taken, System.IO.Path.GetFileName(path));
-            Load(image);
+            Load(image, keepAlpha: true);
         }
     }
 
@@ -151,7 +174,14 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
     public (string Name, bool Found, bool Unreadable) ImageInfo(string path) =>
         _byKey.TryGetValue("i:" + path, out var image) ? (image.Name, image.Found, image.Unreadable) : throw new KeyNotFoundException(path);
 
-    private void Load(Image image)
+    /// <summary>Writes the copy of a brush image nothing needed so far.</summary>
+    private void EnsureWritten(Image image)
+    {
+        if (copy && image is { Written: false, Found: true, Unreadable: false }) Load(image);
+    }
+
+    /// <summary>Reads an image: its size, and when copying its copy, unless not to be written yet (<paramref name="write"/>).</summary>
+    private void Load(Image image, bool write = true, bool keepAlpha = false)
     {
         byte[]? bytes = files?.Read(image.Path!);
         if (bytes is null) return;
@@ -165,7 +195,12 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
                 (image.Width, image.Height) = (decoded.Width, decoded.Height);
                 bool alpha = false;
                 for (int i = 3; i < decoded.Pixels.Length && !alpha; i += 4) alpha = decoded.Pixels[i] != 255;
-                _sides.Add(new LvlSideFile(image.Name, TgaWriter.Write(decoded, alpha)));
+                image.LostAlpha = alpha && !keepAlpha;
+                if (write)
+                {
+                    _sides.Add(new LvlSideFile(image.Name, TgaWriter.Write(decoded, alpha && keepAlpha)));
+                    image.Written = true;
+                }
             }
             else
             {
@@ -174,18 +209,24 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
             }
             if (image.Width <= 0 || image.Height <= 0) throw new ImageDecodeException("no size");
         }
-        catch (Exception e) when (e is ImageDecodeException or Cairn.Formats.AssetFormatException or NotSupportedException or InvalidDataException or IOException)
+        catch (Exception e) when (IsUnreadable(e))
         {
             image.Unreadable = true;
             (image.Width, image.Height) = (CubeUv.AssumedImageSize, CubeUv.AssumedImageSize);
         }
     }
 
+    private static bool IsUnreadable(Exception e) => e is ImageDecodeException or Cairn.Formats.AssetFormatException or NotSupportedException or InvalidDataException or IOException;
+
     /// <summary>What the game draws for a used index (after <see cref="Prepare"/>).</summary>
     public CubeFaceTexture Face(int index) => _byIndex[index].Face;
 
-    /// <summary>The RF texture name of a used index.</summary>
-    public string Name(int index) => _byIndex[index].Image.Name;
+    /// <summary>
+    /// The RF texture name of a used index: its <c>.atx</c> where it has one, else its image; on a cube with the alpha
+    /// material (<paramref name="alpha"/>) the see-through copy of that image or the one the game's drawing calls for.
+    /// </summary>
+    public string Name(int index, bool alpha = false) => _atxByUse.TryGetValue((index, alpha), out string? atx) ? atx
+        : alpha && _seeThrough.TryGetValue(index, out var see) ? see.Name : _byIndex[index].Image.Name;
 
     /// <summary>The image size the UVs of a used index are computed with.</summary>
     public (int Width, int Height) Size(int index)
@@ -194,7 +235,7 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
         return (image.Width, image.Height);
     }
 
-    /// <summary>The <c>.tga</c> copies: the brushes' in name order, then the images given to <see cref="PrepareImages"/>.</summary>
+    /// <summary>The <c>.tga</c> copies: the brushes' in name order, the material maps and <c>.atx</c> files, then the images given to <see cref="PrepareImages"/>.</summary>
     public ImmutableArray<LvlSideFile> SideFiles => [.. _sides];
 
     /// <summary>Distinct images (and fallback names) the brushes use.</summary>
@@ -217,10 +258,13 @@ internal sealed class CubeTextureSet(Func<int, CubeFaceTexture> resolve, CubeFil
             r.Warning(code, $"{LvlReportBuilder.Count(missing.Count, "texture image is", "texture images are")} missing from the install ({List(missing)}); their UVs assume {CubeUv.AssumedImageSize}-pixel images.", LvlIssueKind.Approximated);
         if (unreadable.Count > 0)
             r.Warning(code, $"{LvlReportBuilder.Count(unreadable.Count, "texture image", "texture images")} could not be read ({List(unreadable)}); not copied, and their UVs assume {CubeUv.AssumedImageSize}-pixel images.", LvlIssueKind.Dropped);
-        if (copy && _sides.Count > 0)
-            r.Info(code, $"{LvlReportBuilder.Count(_sides.Count, "texture was", "textures were")} decoded and written beside the group file as .tga.");
+        int written = _sides.Count - (Materials?.Files ?? 0);
+        if (copy && written > 0)
+            r.Info(code, $"{LvlReportBuilder.Count(written, "texture was", "textures were")} decoded and written beside the group file as .tga.");
         else if (!copy && found > 0)
             r.Info(code, $"The textures were not copied (the option is off); the brushes name them as .tga.");
+        ReportSeeThrough(r, code);
+        ReportMaterials(r, code);
         foreach (var name in missing.Concat(unreadable)) r.Missing(name);
     }
 

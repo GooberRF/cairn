@@ -46,7 +46,8 @@ public class ParserTests
     [InlineData("1", AtxAnimationMode.PingPong)]
     [InlineData("2", AtxAnimationMode.Loop)]
     [InlineData("3", AtxAnimationMode.PlayOnce)]
-    [InlineData("4", AtxAnimationMode.Static)]
+    [InlineData("4", AtxAnimationMode.Random)]
+    [InlineData("5", AtxAnimationMode.Static)]
     [InlineData("-1", AtxAnimationMode.Static)]
     [InlineData("99999", AtxAnimationMode.Static)]
     public void AnimationModeFallsBackToStaticOutOfRange(string written, AtxAnimationMode expected)

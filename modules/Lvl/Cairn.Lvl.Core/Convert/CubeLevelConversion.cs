@@ -186,8 +186,8 @@ public static class CubeLevelConversion
             return Refused();
         }
 
-        var textures = new CubeTextureSet(slots.Resolve, images, cube.CopyTextures, cube.NamePrefix);
-        foreach (int index in builder.UsedTextures(plan)) textures.Use(index);
+        var textures = new CubeTextureSet(slots.Resolve, images, cube.CopyTextures, cube.NamePrefix, slots.Material, cube.MaterialMaps);
+        foreach (var (index, alpha) in builder.UsedTextures(plan)) textures.Use(index, alpha);
         textures.Prepare(ct);
         var emitter = new CubeBrushEmitter(space, r);
         builder.Emit(plan, map.Game, textures, emitter, out int skyFaces);
@@ -200,7 +200,7 @@ public static class CubeLevelConversion
         if (counts.Total > BrushBudget)
             r.Warning(LvlConvertCodes.CubeBrushBudget, $"The group file has {N(counts.Total)} brushes, more than the {N(BrushBudget)} RED builds comfortably (a provisional figure). "
                 + CoarserLevel(map.Octree, cube.DetailLevel, BrushBudget, ct).Text, LvlIssueKind.LimitBroken);
-        Materials(map, r);
+        Materials(map, plan, r);
         textures.Report(r, LvlConvertCodes.CubeTextures, hasInstall);
         Script(slots, r);
         Sky(map, slots, skyFaces, r);
@@ -211,7 +211,7 @@ public static class CubeLevelConversion
         var (objects, models) = Objects(map, slots, space, cube.Objects, emitter.Brushes.Count + 1, p => SolidAt(map.Octree, plan.DetailLevel, p), r);
         var meshes = MapModels(map.Game, space, models, p => new CubeModelSlot(p.Name), images, textures, emitter.Brushes.Count + 1 + r.Objects, p => SolidAt(map.Octree, plan.DetailLevel, p), r, ct);
         var level = new RfLevel { Name = name, Brushes = [.. emitter.Brushes], Objects = WithScriptNames(objects with { AlpineMeshes = meshes.Meshes }) };
-        string info = CubeLevelInfo.Ogz(map, space, slots.Skybox, counts, level.Objects);
+        string info = CubeLevelInfo.Ogz(map, space, slots.Skybox, counts, level.Objects, textures.Materials, textures.SeeThrough, plan);
         InfoReport(name, r);
         return new CubePrepared(level, r.Build().Issues, [.. textures.SideFiles, .. meshes.Files], models, counts) { Space = space, Info = info };
     }
@@ -251,7 +251,7 @@ public static class CubeLevelConversion
         ArgumentNullException.ThrowIfNull(slots);
         if (slots.SlotCount == 0) return [];
         var (builder, plan) = OgzBrushBuilder.Plan(map.Octree, new CubeConvertOptions().DetailLevel, ct);
-        return Images(builder.UsedTextures(plan), slots.Resolve);
+        return Images(builder.UsedTextures(plan).Select(u => u.Index), slots.Resolve);
     }
 
     /// <summary>The same for a <c>.cgz</c> map.</summary>
@@ -290,13 +290,13 @@ public static class CubeLevelConversion
 
     /// <summary>
     /// Whether a map point (world units) is inside a solid cube of the octree, the solid the air brushes leave (a
-    /// deformed cube's cell is carved, so it is not solid). Where the detail level merged smaller cubes the answer is
+    /// deformed cube's cell is carved, so it is not solid; nor is one with the alpha material). Where the detail level merged smaller cubes the answer is
     /// not known here, and false.
     /// </summary>
     private static bool SolidAt(OgzOctree tree, int detailLevel, Vector3 p) =>
         float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z)
         && tree.Locate((int)MathF.Floor(p.X), (int)MathF.Floor(p.Y), (int)MathF.Floor(p.Z), detailLevel > 1 ? detailLevel : 0, out int leaf, out _, out _, out _, out _)
-        && leaf >= 0 && tree[leaf].Kind == OgzLeafKind.Solid;
+        && leaf >= 0 && tree[leaf] is { Kind: OgzLeafKind.Solid, IsAlpha: false };
 
     /// <summary>
     /// Whether a map point (world units) is inside solid geometry of a <c>.cgz</c> grid, as the cube's stored type and
@@ -930,8 +930,11 @@ public static class CubeLevelConversion
             r.Info(LvlConvertCodes.CubeGeometry, $"{LvlReportBuilder.Count(plan.HiddenFaces, "face of a detail brush", "faces of detail brushes")} the map never shows (covered by solid or by the next cube's face) {(plan.HiddenFaces == 1 ? "is" : "are")} textured {CubeTextureSet.InvisibleTexture}: the brushes stay closed, and RED calculates no lightmap for such faces.", LvlIssueKind.Approximated);
     }
 
-    private static void Materials(OgzMap map, LvlReportBuilder r)
+    private static void Materials(OgzMap map, OgzBrushPlan plan, LvlReportBuilder r)
     {
+        if (plan.SeeThroughCubes > 0)
+            r.Info(LvlConvertCodes.CubeMaterials, $"{LvlReportBuilder.Count(plan.SeeThroughCubes, "cube has", "cubes have")} the alpha material, whose faces the game draws see-through: {(plan.SeeThroughCubes == 1 ? "it is" : "they are")} left out of the solid world, so what is behind exists, and made into detail brushes, "
+                + $"which Red Faction can draw see-through ({LvlReportBuilder.Count(plan.SeeThroughBoxes.Count, "box", "boxes")} of whole cubes joined; deformed ones as the other deformed cubes, apart from them).", LvlIssueKind.Approximated);
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         void Add(string what) => counts[what] = counts.GetValueOrDefault(what) + 1;
         foreach (var leaf in map.Octree.Leaves)
@@ -952,10 +955,9 @@ public static class CubeLevelConversion
             }
             if ((m & 0x100) != 0) Add("death");
             if ((m & 0x200) != 0) Add("no global illumination");
-            if ((m & 0x400) != 0) Add("alpha");
         }
         if (counts.Count > 0)
-            r.Info(LvlConvertCodes.CubeMaterials, "Materials are not converted (the cubes keep their geometry): " + string.Join(", ", counts.Select(c => $"{c.Key} in {LvlReportBuilder.Count(c.Value, "cube")}")) + ".", LvlIssueKind.Dropped);
+            r.Info(LvlConvertCodes.CubeMaterials, "These materials are not converted (the cubes keep their geometry): " + string.Join(", ", counts.Select(c => $"{c.Key} in {LvlReportBuilder.Count(c.Value, "cube")}")) + ".", LvlIssueKind.Dropped);
     }
 
     private static void Script(CubeTextures slots, LvlReportBuilder r) => Script(slots.Script, slots.SlotCount, r);

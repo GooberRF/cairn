@@ -85,6 +85,7 @@ public static class Program
         if (only == "bench") { Bench.Run(); return 0; }
         if (only == "editor2") { Generator.NoMultiline = true; only = "editor"; }
         if (only is "all" or "editor") EditorFuzz.Run(iterations);
+        if (only is "all" or "table") TableFuzz.Run(iterations);
         if (only is "all" or "lint") LintFuzz.Run(Math.Max(2000, iterations / 5));
         if (only is "all" or "play") PlaybackFuzz.Run(Math.Max(2000, iterations / 5));
         if (only is "all" or "seq") SeqFuzz.Run(Math.Max(2000, iterations / 2));
@@ -172,7 +173,7 @@ public static class Program
     }
 
     public static int Clamp(long v) => Math.Max(1, unchecked((int)v));
-    public static int Mode(long v) { int n = unchecked((int)v); return n is >= 0 and <= 3 ? n : 0; }
+    public static int Mode(long v) { int n = unchecked((int)v); return n is >= 0 and <= 4 ? n : 0; }
     public static string? NonEmpty(string? s) => string.IsNullOrEmpty(s) ? null : s;
     public static string Q(string? s) => s is null ? "-" : Esc(s);
 }

@@ -322,6 +322,9 @@ public sealed class FrameListViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(selected);
         var chosen = new HashSet<FrameRowViewModel>(selected.OfType<FrameRowViewModel>());
+        // The list box reports its selection once more while a tab is built. That is not the user picking
+        // a frame, so the preview must not go to it: it may be showing the random frame the file starts on.
+        if (Rows.All(r => r.IsSelected == chosen.Contains(r))) return;
         bool quiet = _suppressSelection;
         _suppressSelection = true;
         try

@@ -115,7 +115,22 @@ public partial class NumericBox : UserControl
         set => SetValue(DecimalsProperty, value);
     }
 
-    public static readonly DependencyProperty SuffixProperty = DependencyProperty.Register(
+    public static readonly DependencyProperty IsInvariantProperty = DependencyProperty.Register(
+        nameof(IsInvariant), typeof(bool), typeof(NumericBox), new PropertyMetadata(false, OnValueChanged));
+
+    /// <summary>
+    /// Writes and reads numbers with a point whatever the user's culture, for a value whose text the user also
+    /// sees in a file. Group separators are not accepted then, so "0,5" is refused rather than read as 5.
+    /// </summary>
+    public bool IsInvariant
+    {
+        get => (bool)GetValue(IsInvariantProperty);
+        set => SetValue(IsInvariantProperty, value);
+    }
+
+    private CultureInfo Culture => IsInvariant ? CultureInfo.InvariantCulture : CultureInfo.CurrentCulture;
+
+    public static readonly DependencyProperty SuffixProperty =DependencyProperty.Register(
         nameof(Suffix), typeof(string), typeof(NumericBox),
         new PropertyMetadata(string.Empty, OnSuffixChanged));
 
@@ -169,7 +184,7 @@ public partial class NumericBox : UserControl
     }
 
     private string Format(double value) =>
-        value.ToString(Decimals <= 0 ? "0" : "0." + new string('#', Math.Clamp(Decimals, 1, 6)), CultureInfo.CurrentCulture);
+        value.ToString(Decimals <= 0 ? "0" : "0." + new string('#', Math.Clamp(Decimals, 1, 6)), Culture);
 
     private void UpdateText()
     {
@@ -205,9 +220,9 @@ public partial class NumericBox : UserControl
     private void CommitText()
     {
         if (_updatingText || IsReadOnly) return;
-        const NumberStyles styles = NumberStyles.Float | NumberStyles.AllowThousands;
+        var styles = IsInvariant ? NumberStyles.Float : NumberStyles.Float | NumberStyles.AllowThousands;
         string text = Entry.Text;
-        if (double.TryParse(text, styles, CultureInfo.CurrentCulture, out double parsed) && double.IsFinite(parsed))
+        if (double.TryParse(text, styles, Culture,out double parsed) && double.IsFinite(parsed))
         {
             ClearInvalid();
             double rounded = Math.Round(Math.Clamp(parsed, Minimum, Maximum), Math.Clamp(Decimals, 0, 6));

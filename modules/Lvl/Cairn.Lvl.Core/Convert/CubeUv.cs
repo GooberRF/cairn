@@ -16,8 +16,8 @@ internal static class CubeUv
     /// <summary>Texels per world unit at scale 1: Sauerbraten 8, Tesseract 16.</summary>
     public static int TexelsPerUnit(CubeGame game) => game == CubeGame.Tesseract ? 16 : 8;
 
-    // rotation 0..7: (flip x, flip y, swap): none, 90, 180, 270, flip x, flip y, transpose, flip x + y + transpose
-    private static readonly (bool FlipX, bool FlipY, bool Swap)[] Rotations =
+    /// <summary>Rotation 0 to 7 as (flip x, flip y, swap): none, 90, 180, 270, flip x, flip y, transpose, flip x + y + transpose.</summary>
+    internal static readonly (bool FlipX, bool FlipY, bool Swap)[] Rotations =
     [
         (false, false, false), (false, true, true), (true, true, false), (true, false, true),
         (true, false, false), (false, true, false), (false, false, true), (true, true, true),
@@ -77,6 +77,17 @@ internal static class CubeUv
             }
         }
         return new Vector2((float)(s + soff), (float)(u + toff));
+    }
+
+    /// <summary>
+    /// How a slot's scroll (repeats per second along the unturned image) moves the UVs of <see cref="Ogz"/>: turned and
+    /// mirrored with its rotation, the same at every scale.
+    /// </summary>
+    public static Vector2 Scroll(Vector2 scroll, int rotation)
+    {
+        var (flipX, flipY, swap) = Rotations[rotation & 7];
+        var (u, v) = swap ? (scroll.Y, scroll.X) : (scroll.X, scroll.Y);
+        return new Vector2(flipX ? -u : u, flipY ? -v : v);
     }
 
     /// <summary>Texels per cube at scale 1 in Cube 1 and AssaultCube.</summary>

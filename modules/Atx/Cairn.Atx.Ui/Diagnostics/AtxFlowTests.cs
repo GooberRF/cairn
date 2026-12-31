@@ -107,6 +107,309 @@ internal static class AtxFlowTests
         ctx.Check(!doc.IsDirty, "after undoing every edit the document is clean");
     }
 
+    [SelfTest("atx.settings-form-edits")]
+    public static void SettingsForm(SelfTestContext ctx)
+    {
+        if (Workspace(ctx, "form") is not { } dir) return;
+        using var doc = Open(Path.Combine(dir, "hazard_strip.atx"));
+        var header = doc.Header;
+        string original = doc.TextForSave;
+        var detail = header.MapGroups.First(g => g.Scope == Cairn.Atx.Schema.AtxKeyScope.Detail);
+        TableFieldViewModel Field(string key) => header.Rendering.Fields.Concat(detail.Fields).First(f => f.ResetTooltip.Contains($" {key} ", StringComparison.Ordinal));
+        void Step(string key, string line, Action set)
+        {
+            OneStep(ctx, doc, key, () => { }, () =>
+            {
+                set();
+                Pump(100);
+                ctx.Check(doc.TextForSave.Contains(line, StringComparison.Ordinal), $"{key}: the file says {line}");
+            });
+        }
+
+        ctx.Check(header.MapGroups.Prepend(header.Rendering).All(g => g is { IsExpanded: false, Summary: "" }), "the groups start shut, without a summary");
+        ctx.Check(header.ModeOptions.Any(m => m.Label == "Random"), "the mode list has Random");
+        Step("animation_mode", "animation_mode = 4", () => header.AnimationMode = Cairn.Atx.Schema.AtxAnimationMode.Random);
+        Step("random_start", "random_start = true", () => header.RandomStart.Value = true);
+        foreach (var (key, token) in new[] { ("wrap_u", "clamp"), ("wrap_v", "mirror"), ("filter", "nearest") })
+            Step(key, $"{key} = \"{token}\"", () => { var f = (ChoiceFieldViewModel)Field(key); f.Selected = f.Options.First(o => o.Token == token); });
+        foreach (var (key, value, text) in new[] { ("scroll_u", 0.25, "0.25"), ("scroll_v", -1.5, "-1.5"), ("self_illumination", 0.5, "0.5"), ("alpha_test", 0.125, "0.125"), ("scale", 4, "4"), ("strength", 0.5, "0.5") })
+            Step(key, $"{key} = {text}", () => ((NumberFieldViewModel)Field(key)).Value = value);
+        Step("texture", "texture = \"hazard_strip_mask.tga\"", () => ((MapTextureFieldViewModel)Field("texture")).Value = "hazard_strip_mask.tga");
+        Step("enabled", "enabled = false", () => ((SwitchFieldViewModel)Field("enabled")).Value = false);
+        ctx.Check(doc.TextForSave == original && !doc.IsDirty, "after undoing every edit the document is clean");
+
+        // The section comes with its first key and goes with its last; a default takes its key out.
+        var scroll = (NumberFieldViewModel)Field("scroll_u");
+        scroll.Value = 0.25;
+        Pump(100);
+        ctx.Check(doc.TextForSave.Contains("[render]", StringComparison.Ordinal) && scroll.HasKey && header.Rendering.Summary == "scroll 0.25 across",
+            $"the first key brings the section ({header.Rendering.Summary})");
+        scroll.Value = 0;
+        Pump(100);
+        ctx.Check(!doc.TextForSave.Contains("render", StringComparison.Ordinal) && !scroll.HasKey, "back at the default the key and its section are gone");
+        header.RandomStart.Value = true;
+        Pump(100);
+        header.RandomStart.ResetCommand.Execute(null);
+        Pump(100);
+        ctx.Check(!doc.TextForSave.Contains("random_start", StringComparison.Ordinal) && !header.RandomStart.Value, "reset takes random_start out");
+        header.AnimationMode = Cairn.Atx.Schema.AtxAnimationMode.PlayOnce;
+        Pump(100);
+        ctx.Check(!header.RandomStart.IsRelevant && header.RandomStart.Tooltip.StartsWith("Play Once", StringComparison.Ordinal), "random start is off for Play Once, and says why");
+
+        // Written out of range: the form shows what the game uses, with the message under it.
+        doc.Document.Insert(doc.Document.TextLength, "\n[render]\nalpha_test = 3\nwrap_u = \"tile\"\n");
+        Pump();
+        var cutoff = (NumberFieldViewModel)Field("alpha_test");
+        ctx.Check(cutoff.Value == 1 && cutoff.Diagnostic is { Length: > 0 }, $"alpha_test = 3 shows as 1 with its message ({cutoff.Value}: {cutoff.Diagnostic})");
+        ctx.Check(((ChoiceFieldViewModel)Field("wrap_u")).Selected?.Token == "repeat" && Field("wrap_u").Diagnostic is { Length: > 0 }, "an unknown wrap text shows as repeat with its message");
+    }
+
+    [SelfTest("atx.settings-form-maps")]
+    public static void SettingsFormMaps(SelfTestContext ctx)
+    {
+        if (Workspace(ctx, "form-maps") is not { } dir) return;
+        using var doc = Open(Path.Combine(dir, "hazard_strip.atx"));
+        string original = doc.TextForSave;
+        FieldGroupViewModel Group(Cairn.Atx.Schema.AtxKeyScope scope) => doc.Header.MapGroups.First(g => g.Scope == scope);
+        TableFieldViewModel Field(FieldGroupViewModel group, string key) => group.Fields.First(f => f.ResetTooltip.Contains($" {key} ", StringComparison.Ordinal));
+        void Step(FieldGroupViewModel group, string key, string line, Action<TableFieldViewModel> set)
+        {
+            OneStep(ctx, doc, $"{group.Title} {key}", () => { }, () =>
+            {
+                set(Field(group, key));
+                Pump(100);
+                ctx.Check(doc.TextForSave.Contains($"[{group.Scope.ToString().ToLowerInvariant()}]", StringComparison.Ordinal) && doc.TextForSave.Contains(line, StringComparison.Ordinal),
+                    $"{group.Title} {key}: the file says {line}");
+            });
+        }
+
+        // One setting at a time, each one undo step.
+        foreach (var scope in Cairn.Atx.Schema.AtxSchema.MapScopes.Where(s => s != Cairn.Atx.Schema.AtxKeyScope.Detail))
+        {
+            var group = Group(scope);
+            Step(group, "texture", "texture = \"hazard_strip_mask.tga\"", f => ((MapTextureFieldViewModel)f).Value = "hazard_strip_mask.tga");
+            foreach (var field in group.Fields.OfType<NumberFieldViewModel>().ToList())
+                OneStep(ctx, doc, $"{group.Title} {field.Label}", () => { }, () => { field.Value = 0.125 + (field.Label == "Gloss" ? 2 : 0); Pump(100); });
+        }
+        var glow = Group(Cairn.Atx.Schema.AtxKeyScope.Glow);
+        Step(glow, "color", "color = \"FF8000\"", f => ((ColorFieldViewModel)f).Value = "#ff8000");
+        Step(glow, "pulse_color", "pulse_color = \"102030\"", f => ((ColorFieldViewModel)f).Value = "102030");
+        ctx.Check(doc.TextForSave == original && !doc.IsDirty, "after undoing every edit the document is clean");
+
+        // A map turned off keeps its other keys, and loses the switch with the default.
+        void Set(FieldGroupViewModel group, string key, Action<TableFieldViewModel> set) { set(Field(group, key)); Pump(200); }
+        var normal = Group(Cairn.Atx.Schema.AtxKeyScope.Normal);
+        Set(normal, "texture", f => ((MapTextureFieldViewModel)f).Value = "hazard_strip_mask.tga");
+        Set(normal, "strength", f => ((NumberFieldViewModel)f).Value = 2);
+        Set(normal, "enabled", f => ((SwitchFieldViewModel)f).Value = false);
+        ctx.Check(doc.TextForSave.Contains("enabled = false", StringComparison.Ordinal) && doc.TextForSave.Contains("strength = 2", StringComparison.Ordinal)
+            && doc.TextForSave.Contains("hazard_strip_mask", StringComparison.Ordinal), "turned off, the section keeps its other keys");
+        Set(normal, "enabled", f => ((SwitchFieldViewModel)f).Value = true);
+        Set(normal, "strength", f => f.ResetCommand.Execute(null));
+        ctx.Check(!doc.TextForSave.Contains("enabled", StringComparison.Ordinal) && !doc.TextForSave.Contains("strength", StringComparison.Ordinal), "back at the defaults both keys are gone");
+        Set(normal, "texture", f => ((MapTextureFieldViewModel)f).Value = "");
+        ctx.Check(!doc.TextForSave.Contains("[normal]", StringComparison.Ordinal), "clearing the texture takes the last key out, and the section with it");
+
+        // A section that only has to be there.
+        var specular = Group(Cairn.Atx.Schema.AtxKeyScope.Specular);
+        ctx.Check(specular is { HasSectionSwitch: true, IsPresent: false } && doc.Header.MapGroups.Count(g => g.HasSectionSwitch) == 1
+            && !((SwitchFieldViewModel)Field(specular, "enabled")).IsRelevant, "only the highlights have a switch for the section, and it is off");
+        OneStep(ctx, doc, "highlights on", () => { }, () => { specular.IsPresent = true; Pump(200); });
+        specular.IsPresent = true;
+        Pump(200);
+        ctx.Check(doc.TextForSave.Contains("[specular]", StringComparison.Ordinal) && specular.Summary.Length > 0
+            && ((SwitchFieldViewModel)Field(specular, "enabled")).IsRelevant, $"switched on, the file has an empty section ({specular.Summary})");
+        Set(specular, "strength", f => ((NumberFieldViewModel)f).Value = 0.5);
+        Set(specular, "strength", f => f.ResetCommand.Execute(null));
+        ctx.Log($"after setting and resetting its only key the section is {(specular.IsPresent ? "kept" : "gone")}");
+        ctx.Check(specular.IsPresent, "resetting the only key keeps the highlights");
+        specular.IsPresent = false;
+        Pump(200);
+        ctx.Check(!doc.TextForSave.Contains("specular", StringComparison.Ordinal) && !specular.IsPresent, "switched off, the section is gone");
+
+        // Colours: nothing at all resets, anything else that is no colour is not taken.
+        var tint = doc.Header.Rendering.Fields.OfType<ColorFieldViewModel>().Single();
+        tint.Value = "00ff00";
+        Pump(200);
+        ctx.Check(doc.TextForSave.Contains("color = \"00FF00\"", StringComparison.Ordinal) && tint.HasKey, "the tint is written");
+        string tinted = doc.TextForSave;
+        tint.Value = "green";
+        Pump(200);
+        ctx.Check(doc.TextForSave == tinted && tint.Value == "00FF00", $"a text that is no colour changes nothing ({tint.Value})");
+        tint.Value = "";
+        Pump(200);
+        ctx.Check(!doc.TextForSave.Contains("color", StringComparison.Ordinal) && tint.Value == "FFFFFF", "an empty text puts the tint back to white");
+
+        // A map that is not there is named on its own field only, with the way to find it.
+        Set(glow, "texture", f => ((MapTextureFieldViewModel)f).Value = "cairn_no_glow.tga");
+        Pump(600);
+        var missing = (MapTextureFieldViewModel)Field(glow, "texture");
+        ctx.Check(missing.IsMissing && missing.LocateCommand.CanExecute(null) && Field(normal, "texture").Diagnostic is null, $"a missing map is reported on its field ({missing.Diagnostic})");
+        var dialogs = AtxModule.Workspace!.Dialogs;
+        try
+        {
+            dialogs.ImageFileAnswer = () => Path.Combine(dir, "hazard_strip_mask.tga");
+            missing.LocateCommand.Execute(null);
+            Pump(600);
+            ctx.Check(doc.TextForSave.Contains("[glow]", StringComparison.Ordinal) && missing is { IsMissing: false, Value: "hazard_strip_mask.tga" }, "Locate file writes the chosen name");
+        }
+        finally { dialogs.ImageFileAnswer = null; }
+    }
+
+    [SelfTest("atx.number-box-invariant")]
+    public static void InvariantNumbers(SelfTestContext ctx)
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+            var box = new Cairn.Ui.Controls.NumericBox { Decimals = 6, IsInvariant = true, Minimum = -100, Maximum = 100, Value = 0.25 };
+            var entry = (System.Windows.Controls.TextBox)box.FindName("Entry");
+            ctx.Check(entry.Text == "0.25", $"shows a point in a comma culture ({entry.Text})");
+            entry.Text = "-1.5";
+            box.CommitPending();
+            ctx.Check(box.Value == -1.5, $"reads a point in a comma culture ({box.Value})");
+            entry.Text = "0,5";
+            box.CommitPending();
+            ctx.Check(box.Value == -1.5 && entry.Text == "-1.5", $"does not take a comma for a group separator ({box.Value})");
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
+    [SelfTest("atx.completion-sections")]
+    public static void Completion(SelfTestContext ctx)
+    {
+        if (Workspace(ctx, "completion") is not { } dir) return;
+        string path = Path.Combine(dir, "completion.atx");
+        // '|' is the caret
+        List<string> At(string text)
+        {
+            int caret = text.IndexOf('|', StringComparison.Ordinal);
+            File.WriteAllText(path, text.Remove(caret, 1));
+            using var doc = Open(path);
+            return [.. Cairn.Atx.Ui.Editor.AtxCompletion.Suggest(doc, caret, out _).Select(i => i.Text)];
+        }
+        void Has(string what, string text, string[] expected, params string[] absent)
+        {
+            var items = At(text);
+            ctx.Check(expected.All(items.Contains) && !absent.Any(items.Contains), $"{what}: {string.Join(", ", items)}");
+        }
+        const string Frame = "\n[[frame]]\nfile = \"hazard_strip_00.tga\"\n";
+        Has("keys of [render]", "[render]\nwrap_u = \"clamp\"\ns|" + Frame, ["wrap_v", "filter", "scroll_u", "self_illumination", "alpha_test"], "wrap_u", "frame_time", "texture");
+        Has("keys of [detail]", "[detail]\ns|" + Frame, ["texture", "scale", "strength", "enabled"], "scroll_u", "material");
+        Has("keys of [header]", "[header]\nr|" + Frame, ["random_start", "frame_time"], "wrap_u");
+        Has("wrap texts", "[render]\nwrap_v = |" + Frame, ["repeat", "clamp", "mirror"]);
+        Has("filter texts", "[render]\nfilter = |" + Frame, ["default", "nearest"], "repeat");
+        Has("modes", "[header]\nanimation_mode = |" + Frame, ["0", "4"]);
+        Has("random_start values", "[header]\nrandom_start = |" + Frame, ["true", "false"]);
+        Has("enabled values", "[detail]\nenabled = |" + Frame, ["true", "false"]);
+        Has("detail images", "[detail]\ntexture = |" + Frame, ["hazard_strip_mask.tga"]);
+        Has("a key of another section", "[render]\nmaterial = |" + Frame, [], "metal");
+        Has("sections", "[header]\nframe_time = 80\n\n[|" + Frame, ["[render]", "[detail]", "[normal]", "[glow]", "[specular]", "[height]", "[[frame]]"], "[header]");
+        Has("keys of [glow]", "[glow]\np|" + Frame, ["texture", "strength", "color", "pulse_speed", "pulse_color", "enabled"], "gloss", "scale");
+        Has("keys of [specular]", "[specular]\ns|" + Frame, ["texture", "strength", "gloss", "enabled"], "color");
+        Has("map images", "[normal]\ntexture = |" + Frame, ["hazard_strip_mask.tga"]);
+        Has("colours", "[render]\ncolor = |" + Frame, ["ffffff", "000000"]);
+        Has("pulse colours", "[glow]\npulse_color = |" + Frame, ["ffffff", "000000"]);
+
+        const string Hovered = "[glow]\ntexture = \"hazard_strip_mask.tga\"\ncolor = \"FF8000\"\nenabled = false\n";
+        File.WriteAllText(path, Hovered + Frame);
+        using (var doc = Open(path))
+        {
+            var view = new Views.SourceEditorView { DataContext = doc };
+            string Hover(string at) => view.BuildTooltip(Hovered.IndexOf(at, StringComparison.Ordinal) + 1) switch
+            {
+                System.Windows.Controls.TextBlock text => text.Text,
+                System.Windows.Controls.StackPanel panel => string.Join(" ", panel.Children.OfType<System.Windows.Controls.TextBlock>().Select(t => t.Text)),
+                _ => "nothing",
+            };
+            ctx.Check(Hover("glow]").Contains("pulse_speed", StringComparison.Ordinal), "hovering a section names its keys");
+            ctx.Check(Hover("FF8000") == "Red 255, green 128, blue 0", $"hovering a colour shows it ({Hover("FF8000")})");
+            ctx.Check(Hover("enabled").Contains("glows", StringComparison.Ordinal), "enabled is explained for its own section");
+        }
+        Has("an empty line", "[header]\nframe_time = 80\n|\n" + Frame, ["random_start", "[render]"], "frame_time", "[header]");
+        string described = Cairn.Atx.Ui.Editor.AtxCompletion.Describe(Cairn.Atx.Schema.AtxSchema.FindKey(Cairn.Atx.Schema.AtxKeyScope.Render, "alpha_test")!);
+        ctx.Check(described.Contains("From 0 to 1.", StringComparison.Ordinal) && described.Contains("Alpine Faction 1.6.0 and later", StringComparison.Ordinal), "hover text gives the range and the version");
+    }
+
+    [SelfTest("atx.locate-detail-texture")]
+    public static void LocateDetail(SelfTestContext ctx)
+    {
+        if (Workspace(ctx, "locate") is not { } dir) return;
+        string path = Path.Combine(dir, "hazard_flicker.atx");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("texture = \"hazard_strip_mask.tga\"", "texture = \"cairn_no_detail.tga\"", StringComparison.Ordinal));
+        using var doc = Open(path);
+        Pump(600);
+        var field = doc.Header.MapGroups.SelectMany(g => g.Fields).OfType<MapTextureFieldViewModel>().Last();
+        ctx.Check(field.IsMissing && field.LocateCommand.CanExecute(null), $"the missing detail texture is reported on its field ({field.Diagnostic})");
+        string before = doc.TextForSave;
+        var dialogs = AtxModule.Workspace!.Dialogs;
+        try
+        {
+            dialogs.ImageFileAnswer = () => Path.Combine(dir, "hazard_strip_mask.tga");
+            field.LocateCommand.Execute(null);
+            Pump(600);
+            ctx.Check(doc.TextForSave.Contains("texture = \"hazard_strip_mask.tga\"", StringComparison.Ordinal) && !field.IsMissing, "Locate file writes the chosen name");
+            doc.Undo();
+            Pump(600);
+            ctx.Check(doc.TextForSave == before, "Locate file is one undo step");
+            var (diagnostic, fix) = doc.Diagnostics.SelectMany(d => d.QuickFixes.Select(q => (d, q))).FirstOrDefault(p => p.q.Kind == Cairn.Atx.Linting.QuickFixKind.LocateFile);
+            if (!ctx.Check(fix is not null, "the problem offers Locate file")) return;
+            doc.ApplyQuickFix(fix!, diagnostic);
+            Pump(600);
+            ctx.Check(doc.TextForSave.Contains("texture = \"hazard_strip_mask.tga\"", StringComparison.Ordinal), "the quick fix writes the chosen name too");
+        }
+        finally { dialogs.ImageFileAnswer = null; }
+    }
+
+    [SelfTest("atx.preview-random")]
+    public static void PreviewRandom(SelfTestContext ctx)
+    {
+        if (Workspace(ctx, "random") is not { } dir) return;
+        string path = Path.Combine(dir, "hazard_flicker.atx");
+        var starts = new HashSet<int>();
+        for (int i = 0; i < 12 && starts.Count < 2; i++)
+        {
+            var opened = (DocumentViewModel)AtxModule.DocumentKind.Open(path);
+            ctx.Shell.AddDocument(opened); // with its view: building the tab must not move the preview
+            Pump();
+            starts.Add(opened.Preview.CurrentIndex);
+            ctx.Shell.Close(opened);
+        }
+        ctx.Check(starts.Count > 1, $"opening the file starts on different frames ({string.Join(", ", starts)})");
+
+        using var doc = Open(path);
+        var preview = doc.Preview;
+        preview.UseRandom(new Random(7));
+        int changes = 0, repeats = 0;
+        var shown = new HashSet<int>();
+        for (int i = 0; i < 300; i++)
+        {
+            int was = preview.CurrentIndex;
+            if (!preview.Tick(0.12)) continue;
+            changes++;
+            if (preview.CurrentIndex == was) repeats++;
+            shown.Add(preview.CurrentIndex);
+        }
+        ctx.Check(changes > 250 && repeats == 0 && shown.Count == 3, $"random: {changes} changes, {repeats} repeats, {shown.Count} different frames");
+        ctx.Check(doc.LoopDurationText == "random order", $"no loop length for random ({doc.LoopDurationText})");
+
+        preview.Pause();
+        int held = preview.CurrentIndex;
+        double scrolled = preview.ScrollOffsetU;
+        ctx.Check(!preview.Tick(0.2) && preview.ScrollOffsetU == scrolled && scrolled != 0, "pause holds the frame and the scroll");
+        for (int i = 0; i < 6; i++)
+        {
+            doc.Document.Insert(0, "# unrelated\n");
+            Pump(200);
+        }
+        ctx.Check(preview.CurrentIndex == held, $"unrelated edits keep the frame ({held} -> {preview.CurrentIndex})");
+        starts.Clear();
+        for (int i = 0; i < 30; i++) { preview.RestartCommand.Execute(null); starts.Add(preview.CurrentIndex); }
+        ctx.Check(starts.Count == 3 && preview.ScrollOffsetU == 0 && preview.IsPlaying, $"Start over picks new frames, resets the scroll and plays ({starts.Count} frames)");
+        preview.Pause();
+    }
+
     [SelfTest("atx.source-and-structure-share-undo")]
     public static void SharedUndo(SelfTestContext ctx)
     {

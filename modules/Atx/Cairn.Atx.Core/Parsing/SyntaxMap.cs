@@ -1,3 +1,4 @@
+using Cairn.Atx.Schema;
 using Cairn.Atx.Text;
 
 namespace Cairn.Atx.Parsing;
@@ -11,13 +12,25 @@ public enum AtxBlockKind
     Frame,
     /// <summary>Any other top-level table or key/value the ATX format does not define.</summary>
     Other,
+    /// <summary>The <c>[render]</c> table.</summary>
+    Render,
+    /// <summary>The <c>[detail]</c> table.</summary>
+    Detail,
+    /// <summary>The <c>[normal]</c> table.</summary>
+    Normal,
+    /// <summary>The <c>[glow]</c> table.</summary>
+    Glow,
+    /// <summary>The <c>[specular]</c> table.</summary>
+    Specular,
+    /// <summary>The <c>[height]</c> table.</summary>
+    Height,
 }
 
 /// <summary>
 /// One top-level block of the document: its declaration line plus the comment lines directly
 /// above it with no blank line between, through the line before the next block.
 /// </summary>
-/// <param name="Kind">Header, frame or other.</param>
+/// <param name="Kind">Which section it is, or other.</param>
 /// <param name="FrameIndex">0-based frame index for <see cref="AtxBlockKind.Frame"/>, else -1.</param>
 /// <param name="Span">The whole block, trailing blank lines included.</param>
 /// <param name="ContentSpan">The block up to the end of its last non-blank line.</param>
@@ -48,7 +61,7 @@ public sealed class SyntaxMap
         LineEndingKind lineEnding,
         IReadOnlyList<AtxBlock> blocks,
         TextSpan preamble,
-        IReadOnlyDictionary<string, AtxKeyEntry> headerKeys,
+        IReadOnlyDictionary<AtxKeyScope, IReadOnlyDictionary<string, AtxKeyEntry>> tableKeys,
         IReadOnlyList<IReadOnlyDictionary<string, AtxKeyEntry>> frameKeys)
     {
         Text = text;
@@ -56,11 +69,12 @@ public sealed class SyntaxMap
         LineEnding = lineEnding;
         Blocks = blocks;
         Preamble = preamble;
-        HeaderKeys = headerKeys;
+        _tableKeys = tableKeys;
         FrameKeys = frameKeys;
         FrameBlocks = [.. blocks.Where(b => b.Kind == AtxBlockKind.Frame)];
-        HeaderBlock = blocks.FirstOrDefault(b => b.Kind == AtxBlockKind.Header);
     }
+
+    private readonly IReadOnlyDictionary<AtxKeyScope, IReadOnlyDictionary<string, AtxKeyEntry>> _tableKeys;
 
     /// <summary>The exact text this map describes.</summary>
     public string Text { get; }
@@ -78,13 +92,52 @@ public sealed class SyntaxMap
     public IReadOnlyList<AtxBlock> FrameBlocks { get; }
 
     /// <summary>The <c>[header]</c> block, or null when the file has none.</summary>
-    public AtxBlock? HeaderBlock { get; }
+    public AtxBlock? HeaderBlock => TableBlock(AtxKeyScope.Header);
 
     /// <summary>Leading comments/blank lines that belong to no block (the file's banner comment).</summary>
     public TextSpan Preamble { get; }
 
     /// <summary>Key entries of <c>[header]</c>, by key name.</summary>
-    public IReadOnlyDictionary<string, AtxKeyEntry> HeaderKeys { get; }
+    public IReadOnlyDictionary<string, AtxKeyEntry> HeaderKeys => TableKeys(AtxKeyScope.Header);
+
+    private static readonly Dictionary<string, AtxKeyEntry> NoKeys = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Sections whose name is taken by something that is not a table, such as <c>render = 3</c>. The
+    /// real section cannot be written beside it: TOML does not allow a name twice.
+    /// </summary>
+    internal IReadOnlyList<AtxKeyScope> MisshapenTables { get; init; } = [];
+
+    /// <summary>Where the key of a frame list written as <c>frame = [...]</c> is, or null when there is none.</summary>
+    internal TextSpan? FrameArrayKey { get; init; }
+
+    /// <summary>Whether every entry of the frame list is a frame, so that writing the frames out says all of it.</summary>
+    internal bool FrameArrayReadWhole { get; init; }
+
+    /// <summary>The block of a section that is a single table, or null when the file has none.</summary>
+    public AtxBlock? TableBlock(AtxKeyScope scope) =>
+        scope == AtxKeyScope.Frame ? null : Blocks.FirstOrDefault(b => ScopeOf(b.Kind) == scope);
+
+    /// <summary>The key entries of a section that is a single table, by key name.</summary>
+    public IReadOnlyDictionary<string, AtxKeyEntry> TableKeys(AtxKeyScope scope) =>
+        _tableKeys.GetValueOrDefault(scope) ?? NoKeys;
+
+    /// <summary>The section a position is in, or null when it is in none the format defines.</summary>
+    public AtxKeyScope? ScopeAt(int offset) => BlockAt(offset) is { } block ? ScopeOf(block.Kind) : null;
+
+    /// <summary>The section a block is, or null when the format does not define it.</summary>
+    internal static AtxKeyScope? ScopeOf(AtxBlockKind kind) => kind switch
+    {
+        AtxBlockKind.Header => AtxKeyScope.Header,
+        AtxBlockKind.Frame => AtxKeyScope.Frame,
+        AtxBlockKind.Render => AtxKeyScope.Render,
+        AtxBlockKind.Detail => AtxKeyScope.Detail,
+        AtxBlockKind.Normal => AtxKeyScope.Normal,
+        AtxBlockKind.Glow => AtxKeyScope.Glow,
+        AtxBlockKind.Specular => AtxKeyScope.Specular,
+        AtxBlockKind.Height => AtxKeyScope.Height,
+        _ => null,
+    };
 
     /// <summary>Key entries of each frame, by key name, in frame order.</summary>
     public IReadOnlyList<IReadOnlyDictionary<string, AtxKeyEntry>> FrameKeys { get; }

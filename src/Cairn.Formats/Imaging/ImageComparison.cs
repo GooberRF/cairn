@@ -60,7 +60,8 @@ public static class ImageComparison
     /// Mip counts are only comparable when both files state one. TGA does not: the engine derives
     /// the count from the dimensions, so two TGAs of equal size always agree and there is nothing
     /// to compare. Across container types the counts come from different rules, so a difference is
-    /// reported but not claimed as certain.
+    /// reported but not claimed as certain, except between a TGA and a PNG or JPEG: the game's rules
+    /// for those two are known.
     /// </summary>
     /// <param name="a">The image being checked.</param>
     /// <param name="b">The image it has to agree with.</param>
@@ -85,8 +86,24 @@ public static class ImageComparison
                   + "because the two files are different image types";
             return true;
         }
+        // The game makes the smaller sizes of a TGA itself when both sides are powers of two, and
+        // never makes any for a PNG or JPEG.
+        if (OneIsTgaAndTheOtherPngOrJpeg(a, b))
+        {
+            if (!int.IsPow2(a.Width) || !int.IsPow2(a.Height) || (a.Width == 1 && a.Height == 1)) return false;
+            text = $"it is a {a.ContainerLabel} image and {otherLabel} is a {b.ContainerLabel} image, and of "
+                + "these two the game gives mip levels only to a TGA";
+            return true;
+        }
         certain = false;
         text = "its mip count could not be verified, because the two files are different image types";
         return true;
+    }
+
+    private static bool OneIsTgaAndTheOtherPngOrJpeg(ImageInfo a, ImageInfo b)
+    {
+        return (a.Container == ImageContainer.Tga && IsPngOrJpeg(b)) || (b.Container == ImageContainer.Tga && IsPngOrJpeg(a));
+
+        static bool IsPngOrJpeg(ImageInfo info) => info.Container is ImageContainer.Png or ImageContainer.Jpeg;
     }
 }

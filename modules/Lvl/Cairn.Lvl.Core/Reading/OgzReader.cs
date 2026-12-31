@@ -358,14 +358,17 @@ public static class OgzReader
                 int prev = _c.I32();
                 float scale = 1;
                 int rotation = 0, ox = 0, oy = 0;
+                var scroll = Vector2.Zero;
+                var color = Vector3.One;
+                float alphaFront = OgzVSlot.DefaultAlphaFront, alphaBack = 0, refraction = 0;
+                ImmutableArray<CubeShaderParam> shaderParams = [];
                 if ((changed & (int)OgzVSlotFields.ShaderParams) != 0)
                 {
                     int n = _c.U16();
+                    var read = new List<CubeShaderParam>();
                     for (int i = 0; i < n; i++)
-                    {
-                        _c.Skip(_c.U16());
-                        _c.Skip(16);
-                    }
+                        read.Add(new CubeShaderParam(Text(_c.U16()), new Vector4(_c.F32(), _c.F32(), _c.F32(), _c.F32())));
+                    shaderParams = [.. read];
                 }
                 if ((changed & (int)OgzVSlotFields.Scale) != 0) scale = _c.F32();
                 if ((changed & (int)OgzVSlotFields.Rotation) != 0) rotation = Math.Clamp(_c.I32(), 0, 7);
@@ -374,16 +377,27 @@ public static class OgzReader
                     ox = _c.I32();
                     oy = _c.I32();
                 }
-                if ((changed & (int)OgzVSlotFields.Scroll) != 0) _c.Skip(8);
+                if ((changed & (int)OgzVSlotFields.Scroll) != 0) scroll = new Vector2(_c.F32(), _c.F32()) * 1000; // stored per millisecond
                 if ((changed & (int)OgzVSlotFields.Layer) != 0) _c.Skip(4);
-                if ((changed & (int)OgzVSlotFields.Alpha) != 0) _c.Skip(8);
-                if ((changed & (int)OgzVSlotFields.Color) != 0) _c.Skip(12);
+                if ((changed & (int)OgzVSlotFields.Alpha) != 0)
+                {
+                    alphaFront = _c.F32();
+                    alphaBack = _c.F32();
+                }
+                if ((changed & (int)OgzVSlotFields.Color) != 0) color = new Vector3(_c.F32(), _c.F32(), _c.F32());
                 if (!Sauer)
                 {
-                    if ((changed & (int)OgzVSlotFields.Refract) != 0) _c.Skip(16);
+                    if ((changed & (int)OgzVSlotFields.Refract) != 0)
+                    {
+                        refraction = _c.F32();
+                        _c.Skip(12); // its colour
+                    }
                     if ((changed & (int)OgzVSlotFields.Detail) != 0) _c.Skip(4);
                 }
-                list.Add(new OgzVSlot((OgzVSlotFields)changed, prev, scale, rotation, ox, oy));
+                list.Add(new OgzVSlot((OgzVSlotFields)changed, prev, scale, rotation, ox, oy)
+                {
+                    Scroll = scroll, Color = color, AlphaFront = alphaFront, AlphaBack = alphaBack, Refraction = refraction, Params = shaderParams,
+                });
                 left--;
             }
             return list.ToImmutable();

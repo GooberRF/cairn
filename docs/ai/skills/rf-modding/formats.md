@@ -52,7 +52,7 @@ version or N-Gage. `check` marks them (VPP009).
 | `.rfl` | `gltf`, `glb`, `obj`, `v3m`, `rfg` |
 | `.rfg` | `gltf`, `glb`, `obj`, `v3m` |
 | N-Gage `.xff` | models `v3m`, characters `v3c`, levels `rfg` and `v3m`; `gltf`, `glb`, `obj` |
-| `.ogz` `.cgz` (Cube engine maps) | `rfg` (`--install <the game's folder>` when the map lies elsewhere) |
+| `.ogz` `.cgz` (Cube engine maps) | `rfg` (`--install <the game's folder>` when the map lies elsewhere); from an `.ogz` also `.atx` with the textures' material maps, scrolling or tint, for Alpine Faction 1.6.0 (on by default; off: `--options '{"materialMaps":false}'`), and see-through cubes as detail brushes (keep them detail) with `_a.tga` textures |
 
 Archives of other games are sources as they are; nothing has to be extracted first:
 

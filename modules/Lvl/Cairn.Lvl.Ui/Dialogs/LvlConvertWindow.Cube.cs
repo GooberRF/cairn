@@ -108,6 +108,11 @@ public sealed partial class LvlConvertWindow
         right.Children.Add(Check("Copy the textures beside the group file",
             "Write each texture the map uses beside the .rfg as the .tga its faces name, decoded from the game's images (found in the install the map sits in)",
             () => _options.Cube.CopyTextures, v => SetCube(c => c with { CopyTextures = v })));
+        // the older games' textures are images only
+        if (_names.Any(OgzName))
+            right.Children.Add(Check("Material maps and scrolling",
+                "Write an .atx beside the group file for each texture that has more than an image: normal, specular, height and glow maps, scrolling and a colour, which Alpine Faction 1.6.0 and later shows. Needs the textures copied",
+                () => _options.Cube.MaterialMaps, v => SetCube(c => c with { MaterialMaps = v })));
         right.Children.Add(NamePrefixRow());
         right.Children.Add(SectionLabel("Objects to carry"));
         var objects = new UniformGrid { Columns = 2 };

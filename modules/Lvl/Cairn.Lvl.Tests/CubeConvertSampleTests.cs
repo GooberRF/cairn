@@ -52,12 +52,12 @@ public sealed class CubeConvertSampleTests(ITestOutputHelper output)
         Assert.Equal(plan.Boxes.Count, p.Counts.Air);
         // convex pieces and concave groups are detail brushes: the boolean holds only air boxes
         Assert.Equal(0, p.Counts.Solid);
-        Assert.Equal(plan.Pieces.Count + plan.DetailGroups.Count, p.Counts.Detail);
+        Assert.Equal(plan.Pieces.Count + plan.DetailGroups.Count + plan.SeeThroughBoxes.Count, p.Counts.Detail);
         // no face shows the sky (the sky's faces are invisible); every light, point or spot, is steady
         Assert.All(p.Level!.Brushes.SelectMany(b => b.Geometry.Faces), f => Assert.Equal(0, (int)(f.Flags & RfFaceFlags.ShowSky)));
         Assert.All(p.Level.Objects.Lights, l => CubeConvertTests.CheckSteadyLight(l, l.Type == RfLightType.Spot ? RfLightType.Spot : RfLightType.Omni));
         Assert.DoesNotContain(p.SideFiles, s => s.FileName.Equals(CubeTextureSet.SkyTexture, StringComparison.OrdinalIgnoreCase));
-        output.WriteLine($"{Path.GetFileName(path)} level {level}: {p.Counts.Air} air, {p.Counts.Solid} solid, {p.Counts.Detail} detail ({plan.Pieces.Count} convex pieces, {plan.CornerCuts} air cuts, {hidden} detail faces invisible)");
+        output.WriteLine($"{Path.GetFileName(path)} level {level}: {p.Counts.Air} air, {p.Counts.Solid} solid, {p.Counts.Detail} detail ({plan.Pieces.Count} convex pieces, {plan.SeeThroughBoxes.Count} see-through boxes, {plan.CornerCuts} air cuts, {hidden} detail faces invisible)");
         // The separate model's counts are the air boxes (before the cuts that keep sides within 16 corners), the convex
         // pieces and the concave detail groups. Above detail
         // level 1 a collapsed cube's sides take the textures its small cubes show there (the separate model took every

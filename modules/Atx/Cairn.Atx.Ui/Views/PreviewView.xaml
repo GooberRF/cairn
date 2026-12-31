@@ -32,6 +32,7 @@
       <RowDefinition Height="*" MinHeight="60" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
     <!-- Pane header + view toggles -->
@@ -46,9 +47,15 @@
             <TextBlock Text="Format" FontSize="11" />
           </ToggleButton>
           <ToggleButton Style="{StaticResource ToggleChip}" IsChecked="{Binding Tile, Mode=TwoWay}"
-                        ToolTip="Draw the frame three by three to check the seams"
+                        ToolTip="Draw the texture on a face three tiles across and down, with the file's wrapping and scroll, to check the seams. The outline marks the texture itself."
                         AutomationProperties.Name="Tile three by three">
             <TextBlock Text="Tile" FontSize="11" />
+          </ToggleButton>
+          <ToggleButton Style="{StaticResource ToggleChip}" IsChecked="{Binding ShowDetail, Mode=TwoWay}"
+                        Visibility="{Binding HasDetail, Converter={StaticResource Truthy}}"
+                        ToolTip="Draw the detail texture over the picture, as the game does up close"
+                        AutomationProperties.Name="Show the detail texture">
+            <TextBlock Text="Detail" FontSize="11" />
           </ToggleButton>
           <ToggleButton Style="{StaticResource ToggleChip}" Margin="0"
                         IsChecked="{Binding ShowAlphaOnly, Mode=TwoWay}"
@@ -101,10 +108,8 @@
             <Border x:Name="Surface" HorizontalAlignment="Center" VerticalAlignment="Center"
                     BorderBrush="{DynamicResource App.Border}" BorderThickness="1"
                     SnapsToDevicePixels="True">
-              <UniformGrid x:Name="Tiles" Rows="1" Columns="1">
-                <Image x:Name="FrameImage" Stretch="Fill"
-                       AutomationProperties.Name="Composited frame" />
-              </UniformGrid>
+              <controls:TextureSurface x:Name="FrameImage"
+                                       AutomationProperties.Name="Composited frame" />
             </Border>
           </Grid>
         </ScrollViewer>
@@ -150,6 +155,12 @@
       -->
       <WrapPanel Grid.Row="1" Margin="0,4,0,0" Orientation="Horizontal">
         <StackPanel Orientation="Horizontal" Margin="0,4,10,0">
+          <Button Style="{StaticResource TransportButton}"
+                  Command="{Binding RestartCommand}"
+                  ToolTip="Start over, as when a level loads: from the first frame, or another random one if the file asks for that"
+                  AutomationProperties.Name="Start over as on level load">
+            <TextBlock Text="&#xE72C;" Style="{StaticResource TransportGlyph}" />
+          </Button>
           <Button Style="{StaticResource TransportButton}"
                   Command="{Binding FirstCommand}" ToolTip="First frame"
                   AutomationProperties.Name="First frame">
@@ -197,8 +208,28 @@
       </WrapPanel>
     </Grid>
 
+    <!-- Light -->
+    <DockPanel Grid.Row="3" Margin="8,4,8,0" Background="Transparent" ToolTip="{Binding LightTooltip}">
+      <TextBlock DockPanel.Dock="Left" Text="Light" FontSize="11" VerticalAlignment="Center"
+                 Margin="2,0,6,0" Foreground="{DynamicResource App.Text}" />
+      <Slider DockPanel.Dock="Left" Width="90" Minimum="0" Maximum="100" SmallChange="5" LargeChange="10"
+              VerticalAlignment="Center" Value="{Binding Light, Mode=TwoWay}"
+              AutomationProperties.Name="Light on the surface in percent" />
+      <TextBlock DockPanel.Dock="Left" Text="{Binding LightText}" FontSize="11" Width="36"
+                 VerticalAlignment="Center" Margin="6,0,6,0"
+                 Foreground="{DynamicResource App.SecondaryText}" AutomationProperties.Name="Light" />
+      <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="7,1" VerticalAlignment="Center"
+              Content="Reset light" Command="{Binding ResetLightCommand}"
+              Visibility="{Binding CanResetLight, Converter={StaticResource Truthy}}"
+              ToolTip="Put the light back where it was before it was dragged"
+              AutomationProperties.Name="Reset the place of the light" />
+      <TextBlock Text="{Binding LightHint}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
+                 Foreground="{DynamicResource App.SecondaryText}"
+                 AutomationProperties.Name="About the light" />
+    </DockPanel>
+
     <!-- Readout -->
-    <Border Grid.Row="3" Margin="0,6,0,0" Background="{DynamicResource App.ChromeBackground}"
+    <Border Grid.Row="4" Margin="0,6,0,0" Background="{DynamicResource App.ChromeBackground}"
             BorderBrush="{DynamicResource App.Border}" BorderThickness="0,1,0,0" Padding="8,4">
       <TextBlock Text="{Binding ReadoutText}" FontSize="11" TextTrimming="CharacterEllipsis"
                  Foreground="{DynamicResource App.SecondaryText}"

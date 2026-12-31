@@ -354,13 +354,7 @@ public sealed class AssetResolver
             foreach (string candidate in ProbeCandidates(bare))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!overlay.Contains(candidate)) continue;
-                string name = candidate;
-                return new AssetLocation(bare, name, AssetSourceKind.DocumentFolder, null, null, null)
-                {
-                    Origin = overlay.Label,
-                    Opener = () => overlay.Open(name) ?? throw new IOException($"'{name}' is no longer in {overlay.Label}."),
-                };
+                if (overlay.Contains(candidate)) return InOverlay(overlay, bare, candidate);
             }
         }
         var scope = new LookupScope();
@@ -381,6 +375,26 @@ public sealed class AssetResolver
         }
         return Find(bare, bare, cancellationToken, scope);
     }
+
+    /// <summary>
+    /// Resolves <paramref name="requestedName"/> as it is written, or returns null: unlike <see cref="Resolve"/>, a
+    /// texture name finds none of its siblings. For asking whether an <c>.atx</c> of some name exists.
+    /// </summary>
+    public AssetLocation? ResolveExact(string requestedName, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(requestedName)) return null;
+        string bare = Path.GetFileName(requestedName.Trim());
+        return _overlay is { } overlay && overlay.Contains(bare)
+            ? InOverlay(overlay, bare, bare)
+            : Find(bare, bare, cancellationToken, new LookupScope());
+    }
+
+    private static AssetLocation InOverlay(Overlay overlay, string requested, string name) =>
+        new(requested, name, AssetSourceKind.DocumentFolder, null, null, null)
+        {
+            Origin = overlay.Label,
+            Opener = () => overlay.Open(name) ?? throw new IOException($"'{name}' is no longer in {overlay.Label}."),
+        };
 
     /// <summary>
     /// Resolves the first of several candidate names that exists (for example the

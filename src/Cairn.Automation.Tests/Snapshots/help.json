@@ -642,7 +642,7 @@
     },
     {
       "name": "schema",
-      "summary": "Shows what a game table holds: its sections, and their fields with types and order. Use it before editing a table instead of guessing a field. Without a table, lists the tables it knows.",
+      "summary": "Shows what a game table, or an animated texture (.atx), holds: its sections, and their fields with types and order. Use it before editing one instead of guessing a field. Without a table, lists what it knows.",
       "usage": "cairn-cli schema [<table>] [options]",
       "writes": false,
       "resolvesAssets": false,
@@ -651,7 +651,7 @@
           "name": "table",
           "usage": "<table>",
           "type": "text",
-          "summary": "The table's file name, such as weapons.tbl; all tables are listed when left out.",
+          "summary": "The table's file name, such as weapons.tbl, or atx for animated textures; everything it knows is listed when left out.",
           "positional": true
         },
         {

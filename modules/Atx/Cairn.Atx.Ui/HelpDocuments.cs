@@ -40,7 +40,8 @@ public static class HelpDocuments
         Add(document, Code(string.Join(Environment.NewLine,
             "[header]",
             "frame_time = 80          # milliseconds per frame",
-            "animation_mode = 2       # 0 static, 1 ping-pong, 2 loop, 3 play once",
+            "animation_mode = 2       # 0 static, 1 ping-pong, 2 loop,",
+            "                         # 3 once, 4 random",
             "",
             "[[frame]]",
             "file = \"hazard_00.tga\"",
@@ -57,6 +58,43 @@ public static class HelpDocuments
             "A file needs at least one [[frame]]. Every frame must be the same width, height, "
             + "pixel format and mip count as frame 0, or the game refuses to load the texture."));
         Add(document, KeyTable(AtxSchema.FrameKeys));
+
+        Add(document, Heading2("[render] keys"));
+        Add(document, Body(
+            "How the texture is drawn, the same for every frame. The section is optional and so is every key in "
+            + $"it. It is read by {AtxSchema.AlpineNote(AtxSchema.RenderAlpineSince)} and only has an effect in the "
+            + "Direct3D 11 renderer. A number outside its range is brought into it."));
+        Add(document, KeyTable(AtxSchema.RenderKeys));
+        Add(document, ThreeColumnTable(
+            ["TEXT", "FOR", "WHAT IT MEANS"],
+            [
+                .. AtxSchema.WrapOptions.Select(o => (o.Token, "wrap", o.Description)),
+                .. AtxSchema.FilterOptions.Select(o => (o.Token, "filter", o.Description)),
+            ]));
+
+        Add(document, Heading2("More images of the same surface"));
+        Add(document, Body(
+            "Each of the next sections is optional and names one more image, which is laid over the texture and stays "
+            + "the same for every frame. They only have an effect in the Direct3D 11 renderer. The image does not "
+            + "have to be the size of the frames. enabled = false keeps a section in the file without using it."));
+        foreach (var scope in AtxSchema.MapScopes)
+        {
+            Add(document, Heading2($"{AtxSchema.SectionText(scope)} keys"));
+            Add(document, Body($"{MapText(scope)} Read by {AtxSchema.AlpineNote(AtxSchema.AlpineSince(scope)!)}."));
+            Add(document, KeyTable(AtxSchema.KeysOf(scope)));
+        }
+
+        Add(document, Heading2("Where the sections show"));
+        Add(document, Body("In the Direct3D 11 renderer only; with Direct3D 8 or 9 the game draws just the frames."));
+        Add(document, Bullets(
+            "Level faces, movers, meshes, characters and first-person weapons: every section. On a level with "
+            + "vertex-lit meshes, the meshes show no [normal], [specular] or [height].",
+            "See-through detail brushes and the sky room: no [normal] or [specular], because no lights reach them; "
+            + "the sky room has no [detail] either.",
+            "Liquids: [render], [detail] and [glow].",
+            "Terrain layers: [detail] and [normal].",
+            "Decals, particles and monitor screens: [render].",
+            "The HUD and menus: only filter."));
 
         Add(document, Heading2("format tokens"));
         Add(document, Body(
@@ -80,7 +118,24 @@ public static class HelpDocuments
         Add(document, ThreeColumnTable(
             ["VALUE", "NAME", "BEHAVIOUR"],
             AtxSchema.AnimationModes.Select(m =>
-                (((int)m.Mode).ToString(CultureInfo.InvariantCulture), m.Label, m.Description))));
+                (((int)m.Mode).ToString(CultureInfo.InvariantCulture), m.Label,
+                    m.AlpineSince is { } since ? $"{m.Description} {AtxSchema.AlpineNote(since)}." : m.Description))));
+
+        Add(document, Heading2("What the preview shows"));
+        Add(document, Body(
+            "The preview shows one frame, or with Tile on, a face three tiles across and down with the texture's "
+            + "wrapping and scroll; a dashed outline marks the texture itself. Tile is on by itself when the file "
+            + "sets a wrap or scroll key. Play also runs the scroll, Pause holds it, and Start over begins again as "
+            + "when a level loads, with another random first frame if the file asks for one. The Light slider "
+            + "darkens the surface, which shows what self_illumination and a glow map keep visible, and the Detail "
+            + "button hides the detail texture. The preview always enlarges with sharp pixels, so filter makes no "
+            + "difference in it."));
+        Add(document, Body(
+            "With a [normal] or [specular] section the surface is lit by one white lamp in front of it. Drag on the "
+            + "picture to move the lamp, with the right button when the left one moves the picture; Reset light puts "
+            + "it back. In the game the lights of the level take its place, and you see the surface from every side, "
+            + "so how strong bumps and highlights look can only be judged there. The [height] section is checked but "
+            + "not drawn: its depth only shows at an angle."));
 
         Add(document, Heading2("How the game finds an image"));
         Add(document, Body(
@@ -127,7 +182,7 @@ public static class HelpDocuments
             + $"{AtxSchema.MaxBitmapNameLength} characters. The engine's name buffer is 32 bytes.",
             $"frame_time is clamped to at least {AtxSchema.MinFrameTimeMs} ms; the default is "
             + $"{AtxSchema.DefaultFrameTimeMs} ms.",
-            "An animation_mode outside 0–3 falls back to Static.",
+            $"An animation_mode outside 0–{AtxSchema.AnimationModes.Count - 1} falls back to Static.",
             "An alpha mask must be an 8-bit greyscale or paletted image the same size as frame 0. "
             + "With a no-alpha format the game promotes it: 565 becomes 4444, 888 becomes 8888. "
             + "With 1555 the mask is reduced to on or off.",
@@ -138,6 +193,27 @@ public static class HelpDocuments
 
         return document;
     }
+
+    /// <summary>What the image of a section holds and does.</summary>
+    private static string MapText(AtxKeyScope scope) => scope switch
+    {
+        AtxKeyScope.Normal =>
+            "A normal map: bumps that the lights of the level bring out. Red points right, green up and blue out of "
+            + "the surface. A map made for Direct3D has green the other way round and looks pressed in instead of raised.",
+        AtxKeyScope.Glow =>
+            "A glow map, added to the lit surface, so its bright parts show in the dark. It can pulse between two "
+            + "colours. It lights nothing around it.",
+        AtxKeyScope.Specular =>
+            "Highlights where a light mirrors in the surface. The section may be empty: the whole surface then "
+            + "shines evenly. With a map, only its white parts shine.",
+        AtxKeyScope.Height =>
+            "A height map, which makes the surface look carved when it is seen at an angle. White is the surface and "
+            + "black the deepest.",
+        _ =>
+            "A second, greyscale texture tiled finely over this one up close, so that a large surface does not look "
+            + "blurred. Where it is as bright as its own average it changes nothing; brighter parts lighten the "
+            + "texture and darker ones darken it.",
+    };
 
     // ── Building blocks ───────────────────────────────────────────────────────
 
@@ -291,10 +367,17 @@ public static class HelpDocuments
             description.Inlines.Add(new LineBreak());
             var details = new Run(key.Details);
             description.Inlines.Add(details);
-            if (key.DefaultText is { } fallback)
+            string?[] facts =
+            [
+                ViewModels.HeaderViewModel.RangeText(key),
+                key.DefaultText is { } fallback ? "Default: " + fallback + "." : null,
+                // the sections say it once for all of their keys
+                key is { Scope: AtxKeyScope.Header, AlpineSince: { } since } ? AtxSchema.AlpineNote(since) + "." : null,
+            ];
+            if (facts.Any(f => f is not null))
             {
                 description.Inlines.Add(new LineBreak());
-                var defaultRun = new Run("Default: " + fallback);
+                var defaultRun = new Run(string.Join(" ", facts.Where(f => f is not null)));
                 description.Inlines.Add(defaultRun);
                 defaultRun.SetResourceReference(TextElement.ForegroundProperty, "App.SecondaryText");
             }
@@ -323,8 +406,10 @@ public static class HelpDocuments
 
     private static string TypeName(AtxValueKind kind) => kind switch
     {
-        AtxValueKind.Integer => "number",
+        AtxValueKind.Integer => "whole number",
+        AtxValueKind.Number => "number",
         AtxValueKind.Boolean => "true / false",
+        AtxValueKind.Color => "colour",
         _ => "text",
     };
 }

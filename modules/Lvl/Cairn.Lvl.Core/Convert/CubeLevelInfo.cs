@@ -50,7 +50,12 @@ public static class CubeLevelInfo
     /// <param name="configSkybox">The sky the map's configs set, or null.</param>
     /// <param name="counts">The brushes made, or null (with <paramref name="objects"/>) for a map that was only read: what depends on the conversion is left out.</param>
     /// <param name="objects">The objects placed, or null.</param>
-    public static string Ogz(OgzMap map, CubeSpace space, string? configSkybox, CubeBrushCounts? counts, RfObjectSet? objects)
+    public static string Ogz(OgzMap map, CubeSpace space, string? configSkybox, CubeBrushCounts? counts, RfObjectSet? objects) =>
+        Ogz(map, space, configSkybox, counts, objects, null);
+
+    /// <summary>The same with what the conversion carried of the textures' material maps, scrolling and colours, and of the see-through cubes (null: nothing, no section).</summary>
+    internal static string Ogz(OgzMap map, CubeSpace space, string? configSkybox, CubeBrushCounts? counts, RfObjectSet? objects, CubeMaterialCounts? materials,
+        CubeSeeThroughCounts? seeThrough = null, OgzBrushPlan? plan = null)
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(space);
@@ -156,8 +161,62 @@ public static class CubeLevelInfo
         Line("The map's config may set some of these as well; they are listed as the map file stores them.");
 
         Entities(Line, map.Entities.Select(e => (e.Kind, e.Name)), map.EntitiesDropped > 0 ? $"Left out by the game when it loads the map: {N(map.EntitiesDropped)}" : null);
+        if (seeThrough is not null && plan is not null) SeeThrough(Line, seeThrough, plan);
+        if (materials is { IsEmpty: false }) Materials(Line, materials);
         if (counts is not null && objects is not null) Conversion(Line, counts, objects);
         return w.ToString();
+    }
+
+    /// <summary>What became of the cubes with the alpha material and their textures.</summary>
+    private static void SeeThrough(Action<string> line, CubeSeeThroughCounts s, OgzBrushPlan plan)
+    {
+        line("");
+        line("[See-through geometry]");
+        line($"Cubes with the alpha material: {N(plan.SeeThroughCubes)}, made into detail brushes (Red Faction draws no other brush see-through; keep them detail)");
+        void Kind(string name, int count, string? how)
+        {
+            if (count > 0) line($"{name}: {N(count)}" + (how is null ? "" : $" ({how})"));
+        }
+        line($"Textures on them: {N(s.Textures)}");
+        Kind("See-through", s.Carried, "the texture's alpha channel is the opacity the source game gives the front of the face");
+        Kind("Of those, opacity from an image", s.PerPixel, null);
+        Kind("Invisible but solid", s.Invisible, $"opacity 0 in the source game; textured {CubeTextureSet.InvisibleTexture}");
+        Kind("Opaque", s.Opaque, "the source game draws them so");
+        Kind("Opacity of the faces' backs, not carried", s.BackFaces, "Red Faction draws no face from behind");
+        Kind("Bending of what is behind (refraction), not carried", s.Refraction, null);
+        Kind("Not made see-through", s.NotCarried, "no image to read");
+        if (s.Missing.Count > 0) line($"Opacity images missing from the install or not readable: {N(s.Missing.Count)} ({string.Join(", ", s.Missing)})");
+    }
+
+    /// <summary>What the conversion carried of the textures' material maps, scrolling and colours, how closely, and what it left out.</summary>
+    private static void Materials(Action<string> line, CubeMaterialCounts m)
+    {
+        bool tess = m.Game == CubeGame.Tesseract;
+        line("");
+        line("[Material maps and scrolling]");
+        line($"Textures of the brushes: {N(m.Textures)}; {N(m.Carried)} of them name one of {LvlReportBuilder.Count(m.Files, ".atx file")} beside the group file (Alpine Faction 1.6.0 and later)");
+        void Kind(string name, int count, string? how)
+        {
+            if (count > 0) line($"{name}: {N(count)}" + (how is null ? "" : $" ({how})"));
+        }
+        Kind("Normal maps", m.Normal, "green turned round, since the source game's points down the image; else as they are");
+        string shine = tess
+            ? "strength is specscale (at most 2) times 0.35, 0.5 or 0.65 and gloss 20, 88 or 128 for the source game's gloss 0, 1 or 2"
+            : "strength is half of specscale and gloss 32, the source game's power";
+        Kind("Specular maps", m.SpecMap, "approximate: " + shine);
+        Kind("Even shine without a map", m.EvenShine, "approximate: " + shine);
+        Kind("Height maps", m.Height, "approximate: scale is the depth of the source game's parallaxscale, at most 0.25; its shift outwards is left out");
+        Kind("Glow maps", m.Glow, "colours above full brightness become the strength");
+        Kind("Pulsing glow", m.Pulse, null);
+        Kind("Scrolling", m.Scroll, "repeats per second, turned with the texture's rotation");
+        Kind("Colours", m.Tint, "multiply the image as in the source game");
+        Kind("Environment reflections, not carried", m.Environment, "a cube map the texture reflects");
+        Kind("Second images, not carried", m.SecondImage, "a decal or a pulse between two images; the first image is used");
+        Kind("Maps their shader does not use, not carried", m.UnusedMaps, "the source game does not show them either");
+        Kind("Normal maps and shine of see-through textures, not carried", m.SeeThroughUnlit, "Alpine Faction does not show them there");
+        Kind("Colours dimmed", m.Clamped, "brighter than Alpine Faction's brightest");
+        Kind("Map images with a command Cairn does not follow", m.OtherCommands, "used as they are");
+        if (m.Missing.Count > 0) line($"Maps missing from the install or not readable, not carried: {N(m.Missing.Count)} ({string.Join(", ", m.Missing)})");
     }
 
     /// <summary>

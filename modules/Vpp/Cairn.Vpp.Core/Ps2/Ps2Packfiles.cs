@@ -251,8 +251,8 @@ public static class Ps2Packfiles
     private static List<string> AtxFrames(VppItem atx) => AtxImages(atx) is { } images ? images.Frames : [];
 
     /// <summary>
-    /// The images an .atx entry names, read with the Atx module's parser: its frames' <c>file</c> (in order) and the
-    /// header's <c>alpha_mask</c>. Null when the entry cannot be read or is not valid TOML (the game refuses it too).
+    /// The images an .atx entry names, read with the Atx module's parser: its frames' <c>file</c> (in order), and the
+    /// alpha mask with the maps, the ones of a section that is turned off included. Null when the entry cannot be read or is not valid TOML (the game refuses it too).
     /// </summary>
     internal static (List<string> Frames, List<string> Other)? AtxImages(VppItem atx)
     {
@@ -261,8 +261,8 @@ public static class Ps2Packfiles
             var (text, _) = Cairn.Atx.Workspace.AtxTextFiles.Decode(atx.Source.ReadAll());
             if (Cairn.Atx.Parsing.AtxParser.Parse(text, atx.Name).Model is not { } model) return null;
             var frames = model.Frames.Select(f => f.File?.Value).OfType<string>().Where(f => f.Length > 0).ToList();
-            var other = new List<string>();
-            if (model.Header.AlphaMask?.Value is { Length: > 0 } mask) other.Add(mask);
+            var other = model.Maps.Select(m => m.Texture?.Value).Prepend(model.Header.AlphaMask?.Value)
+                .OfType<string>().Where(f => f.Length > 0).ToList();
             return (frames, other);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -273,7 +273,7 @@ public static class Ps2Packfiles
 
     /// <summary>
     /// Splits the frames of an .atx entry that a larger conversion replaces into those that may go and those that stay
-    /// because another .atx of the packfile names them (as a frame or an alpha mask), or this conversion writes that
+    /// because another .atx of the packfile names them (as a frame, an alpha mask or a map), or this conversion writes that
     /// name. When any other .atx cannot be read, every frame stays (it might name them).
     /// </summary>
     internal static (List<string> Remove, List<string> Keep) SplitOldFrames(VppPackage package, VppItem old, IEnumerable<string> frames,

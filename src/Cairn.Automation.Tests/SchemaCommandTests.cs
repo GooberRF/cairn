@@ -1,3 +1,4 @@
+using Cairn.Atx.Schema;
 using Cairn.Tbl.Schema;
 
 namespace Cairn.Automation.Tests;
@@ -56,6 +57,37 @@ public sealed class SchemaCommandTests
         Assert.Contains("\n    +Inner Radius:  ", text);
         Assert.Equal("$Glow:", fields[glow + 1]!["under"]!.ToString());
         Assert.DoesNotContain("$Velocity:", text);
+    }
+
+    [Fact]
+    public void Animated_textures_are_listed_and_explained()
+    {
+        Assert.Equal("atx", Assert.Single(Json()["formats"]!.AsArray())!["format"]!.ToString());
+        Assert.Contains("\natx  ", Workbench.Cli(["schema"]).Output);
+        Assert.Null(Json("--filter", "weapons*")["formats"]);
+
+        var json = Json("atx");
+        var fields = json["fields"]!.AsArray();
+        Assert.Equal(AtxSchema.Keys.Count, fields.Count);
+        Assert.Equal(fields.Count, json["total"]!.GetValue<int>());
+        Assert.Equal(["[header]", "[render]", "[normal]", "[glow]", "[specular]", "[height]", "[detail]", "[[frame]]"], json["sections"]!.AsArray().Select(s => s!["name"]!.ToString()));
+        JsonNode Field(string name, string? section = null) => fields.First(f => f!["name"]!.ToString() == name && (section is null || f["section"]!.ToString() == section))!;
+        Assert.Contains("4 Random (Alpine Faction 1.6.0)", Field("animation_mode")["values"]!.AsArray().Select(v => v!.ToString()));
+        Assert.Equal(["repeat", "clamp", "mirror"], Field("wrap_u")["values"]!.AsArray().Select(v => v!.ToString()));
+        Assert.Equal(("repeat", "1.6.0"), (Field("wrap_v")["default"]!.ToString(), Field("wrap_v")["alpineSince"]!.ToString()));
+        Assert.Equal((-100.0, 100.0, "0"), (Field("scroll_u")["min"]!.GetValue<double>(), Field("scroll_u")["max"]!.GetValue<double>(), Field("scroll_u")["default"]!.ToString()));
+        foreach (var (section, required, since) in ((string, bool, string)[])[("[detail]", true, "1.5.0"), ("[glow]", true, "1.6.0"), ("[specular]", false, "1.6.0")])
+        {
+            var texture = Field("texture", section);
+            Assert.Equal((required, 31, since), (texture["required"]!.GetValue<bool>(), texture["maxLength"]!.GetValue<int>(), texture["alpineSince"]!.ToString()));
+        }
+        Assert.Equal(("color", "000000"), (Field("pulse_color")["type"]!.ToString(), Field("pulse_color")["default"]!.ToString()));
+
+        Assert.Equal(AtxSchema.RenderKeys.Count, Json("x.ATX", "--filter", "[render]")["fields"]!.AsArray().Count);
+        string text = Workbench.Cli(["schema", "atx", "--filter", "scroll_*"]).Output;
+        Assert.StartsWith("atx: Animated texture (.atx)", text);
+        Assert.Contains("\n  scroll_u  float, optional, min -100, max 100, default 0, Alpine Faction 1.6.0", text);
+        Assert.DoesNotContain("wrap_u  ", text);
     }
 
     [Fact]

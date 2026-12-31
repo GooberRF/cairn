@@ -40,6 +40,20 @@ public class SampleTests
     }
 
     [Fact]
+    public void TheLampPanelUsesEveryMapWithoutAProblem()
+    {
+        using var temp = Generate();
+        var options = new LintOptions { DocumentPath = temp.File("lamp_panel.atx") };
+        var parse = AtxParser.Parse(File.ReadAllText(options.DocumentPath), "lamp_panel.atx");
+        Assert.Empty(AtxLinter.Analyze(parse, options));
+
+        var assets = AtxAssetLinter.Analyze(parse, new AssetResolver(new AssetResolverOptions { DocumentFolder = temp.Path }), options);
+        Assert.Empty(assets.Diagnostics);
+        Assert.Equal([AtxKeyScope.Normal, AtxKeyScope.Glow, AtxKeyScope.Specular, AtxKeyScope.Height], assets.Maps.Keys);
+        Assert.All(assets.Maps.Values, m => Assert.NotNull(m.Info));
+    }
+
+    [Fact]
     public void TheBrokenSampleTripsAWideSpreadOfRules()
     {
         using var temp = Generate();

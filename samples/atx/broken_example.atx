@@ -6,7 +6,7 @@
 # ATX021: below the 1 ms minimum, so the game clamps it.
 frame_time = 0
 
-# ATX022: only 0-3 are valid, so the game falls back to Static.
+# ATX022: only 0-4 are valid, so the game falls back to Static.
 animation_mode = 7
 
 # ATX030: has no effect while the mode is Static.

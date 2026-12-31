@@ -428,7 +428,7 @@ public sealed partial class LvlConvertWindow : Window
             LvlConvertTarget.Gltf => _options.ExportTextures ? " with its .bin and PNG textures" : " with its .bin",
             LvlConvertTarget.Obj => _options.ExportTextures ? " with its .mtl and PNG textures" : " with its .mtl",
             LvlConvertTarget.Rfg when _cube && (_options.Cube.CopyTextures || (_options.Cube.Objects & LvlObjectKinds.AlpineMeshes) != 0) =>
-                " with its " + string.Join(" and ", new[] { _options.Cube.CopyTextures ? "textures as .tga" : null, (_options.Cube.Objects & LvlObjectKinds.AlpineMeshes) != 0 ? "map models as .v3m" : null }.OfType<string>()),
+                " with its " + string.Join(" and ", new[] { _options.Cube.CopyTextures ? _options.Cube.MaterialMaps && _names.Any(OgzName) ? "textures as .tga and .atx" : "textures as .tga" : null, (_options.Cube.Objects & LvlObjectKinds.AlpineMeshes) != 0 ? "map models as .v3m" : null }.OfType<string>()),
             _ => "",
         };
         _plan.Text = outputs.Count == 1

@@ -1,3 +1,4 @@
+using Cairn.Atx.Schema;
 using Cairn.Atx.Text;
 
 namespace Cairn.Atx.Linting;
@@ -70,6 +71,9 @@ public sealed record Diagnostic(
 {
     /// <summary>Offered repairs; never null.</summary>
     public IReadOnlyList<QuickFix> QuickFixes { get; init; } = QuickFixes ?? [];
+
+    /// <summary>The section <see cref="Key"/> is in: several sections have keys of the same name.</summary>
+    public AtxKeyScope Scope { get; init; } = FrameIndex is null ? AtxKeyScope.Header : AtxKeyScope.Frame;
 
     public override string ToString() => $"{Code} {Severity}: {Message}";
 }

@@ -20,7 +20,7 @@ public enum TomlValueKind
 /// A <c>Located</c> only exists when the key is present in the file; <see cref="Accepted"/> says
 /// whether the game would actually use it (a wrong-typed value is silently ignored).
 /// </summary>
-/// <typeparam name="T">The value type the game reads (<see cref="long"/>, <see cref="bool"/> or <see cref="string"/>).</typeparam>
+/// <typeparam name="T">The value type the game reads (<see cref="long"/>, <see cref="double"/>, <see cref="bool"/> or <see cref="string"/>).</typeparam>
 /// <param name="Value">The value as the game would see it, or the default when not accepted.</param>
 /// <param name="Accepted">False when the TOML type does not match what the game reads.</param>
 /// <param name="KeySpan">Span of the key token.</param>

@@ -40,6 +40,7 @@ public static class NewFileTemplates
             "# 1 = Ping-Pong (forward, then backward, repeating)",
             "# 2 = Loop (forward, starting again at frame 0)",
             "# 3 = Play Once (forward, then hold on the last frame)",
+            "# 4 = Random (any other frame each time; Alpine Faction 1.6.0 and later)",
             "animation_mode = 2",
             "",
             "# Add one [[frame]] section per image, in the order they should play.",
@@ -47,6 +48,12 @@ public static class NewFileTemplates
             "",
             "# [[frame]]",
             "# file = \"my_texture_00.tga\"",
+            "",
+            "# Optional sections for the Direct3D 11 renderer (Alpine Faction 1.6.0 and later): [render] for wrapping,",
+            "# scrolling and a tint, and [normal], [glow], [specular] and [height] for more images of the same surface.",
+            "",
+            "# [normal]",
+            "# texture = \"my_texture_n.tga\"",
             "",
         ]);
     }

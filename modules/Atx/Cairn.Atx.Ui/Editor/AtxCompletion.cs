@@ -105,12 +105,16 @@ public sealed class AtxCompletionData : ICompletionData
 
 /// <summary>
 /// Context-aware completion for the source editor: the keys that are valid in the table the caret
-/// is in and not already present, the tokens a given key accepts, and — for <c>file</c> and
-/// <c>alpha_mask</c> — the image files sitting next to the .atx.
+/// is in and not already present, the sections the file can still take, the tokens a given key accepts,
+/// and — for <c>file</c>, <c>alpha_mask</c> and the <c>texture</c> of a map — the image files sitting next
+/// to the .atx.
 /// </summary>
 public static class AtxCompletion
 {
     private static readonly Regex KeyContext = new(@"^\s*(?<word>[A-Za-z_][A-Za-z0-9_\-]*)?$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex SectionContext = new(@"^\s*(?<open>\[\[?)\s*[A-Za-z]*$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex ValueContext =
@@ -138,14 +142,23 @@ public static class AtxCompletion
 
         var map = document.Parse.SyntaxMap;
         var block = map.BlockAt(Math.Max(0, offset - 1));
-        var scope = block?.Kind == AtxBlockKind.Frame ? AtxKeyScope.Frame : AtxKeyScope.Header;
+        var scope = map.ScopeAt(Math.Max(0, offset - 1)) ?? AtxKeyScope.Header;
+
+        var sectionMatch = SectionContext.Match(prefix);
+        if (sectionMatch.Success)
+        {
+            filterStart = lineStart + sectionMatch.Groups["open"].Index;
+            return SectionCompletions(text, filterStart, lineStart);
+        }
 
         var keyMatch = KeyContext.Match(prefix);
         if (keyMatch.Success)
         {
             var word = keyMatch.Groups["word"];
             filterStart = word.Success ? lineStart + word.Index : offset;
-            return KeyCompletions(text, block, scope, filterStart, lineStart);
+            var keys = KeyCompletions(text, block, scope, filterStart, lineStart);
+            // on an empty line another section may follow as well
+            return word.Success ? keys : [.. keys, .. SectionCompletions(text, filterStart, lineStart)];
         }
 
         var valueMatch = ValueContext.Match(prefix);
@@ -162,12 +175,60 @@ public static class AtxCompletion
         return ValueCompletions(document, scope, key, valueStart);
     }
 
+    /// <summary>The section lines the file can still take; there can be any number of frames, one of each other.</summary>
+    private static IReadOnlyList<ICompletionData> SectionCompletions(string text, int start, int caretLineStart)
+    {
+        var results = new List<ICompletionData>();
+        foreach (var scope in (IEnumerable<AtxKeyScope>)[AtxKeyScope.Frame, .. AtxSchema.TableScopes])
+        {
+            string line = AtxSchema.SectionText(scope);
+            if (scope != AtxKeyScope.Frame && HasLine(text, line, caretLineStart)) continue;
+            results.Add(new AtxCompletionData(
+                line, line, Describe(scope), start, CompletionTarget.ValueRegion, priority: -results.Count));
+        }
+        return results;
+    }
+
+    /// <summary>The hover/completion documentation for a section, straight from the schema.</summary>
+    public static string Describe(AtxKeyScope scope)
+    {
+        string blank = Environment.NewLine + Environment.NewLine;
+        return AtxSchema.SectionSummary(scope)
+            + blank + "Keys: " + string.Join(", ", AtxSchema.KeysOf(scope).Select(k => k.Name)) + "."
+            + (AtxSchema.AlpineSince(scope) is { } since
+                ? $"{blank}{AtxSchema.AlpineNote(since)}. Only has an effect in the Direct3D 11 renderer."
+                : string.Empty);
+    }
+
+    /// <summary>Colours to start from; any other is typed as six hexadecimal digits.</summary>
+    private static readonly (string Color, string Description)[] Colors =
+    [
+        ("ffffff", "White: leaves the picture as it is."),
+        ("ff8040", "A warm orange."),
+        ("ff3020", "Red."),
+        ("40ff60", "Green."),
+        ("40a0ff", "Blue."),
+        ("808080", "Half as bright."),
+        ("000000", "Black: nothing is left."),
+    ];
+
+    /// <summary>Whether a line other than the caret's opens the section, read from the text as in <see cref="PresentKeys"/>.</summary>
+    private static bool HasLine(string text, string section, int caretLineStart)
+    {
+        for (int i = 0; (i = text.IndexOf(section, i, StringComparison.Ordinal)) >= 0; i += section.Length)
+        {
+            int start = LineStart(text, i);
+            if (start != caretLineStart && string.IsNullOrWhiteSpace(text[start..i])) return true;
+        }
+        return false;
+    }
+
     private static IReadOnlyList<ICompletionData> KeyCompletions(
         string text, AtxBlock? block, AtxKeyScope scope, int start, int caretLineStart)
     {
         var present = PresentKeys(text, block, caretLineStart);
         var results = new List<ICompletionData>();
-        foreach (var info in scope == AtxKeyScope.Frame ? AtxSchema.FrameKeys : AtxSchema.HeaderKeys)
+        foreach (var info in AtxSchema.KeysOf(scope))
         {
             if (present.Contains(info.Name)) continue;
             results.Add(new AtxCompletionData(
@@ -213,6 +274,13 @@ public static class AtxCompletion
         DocumentViewModel document, AtxKeyScope scope, string key, int valueStart)
     {
         var results = new List<ICompletionData>();
+        if (AtxSchema.FindKey(scope, key) is not { } info) return results;
+        foreach (var option in info.Options ?? [])
+        {
+            results.Add(new AtxCompletionData(
+                option.Token, TomlText.QuoteBasicString(option.Token), option.Description,
+                valueStart, CompletionTarget.ValueRegion, priority: -results.Count));
+        }
         switch (key)
         {
             case AtxSchema.KeyFormat:
@@ -244,7 +312,8 @@ public static class AtxCompletion
                     results.Add(new AtxCompletionData(
                         value.ToString(CultureInfo.InvariantCulture),
                         value.ToString(CultureInfo.InvariantCulture),
-                        $"{mode.Label} — {mode.Description}",
+                        $"{mode.Label} — {mode.Description}"
+                            + (mode.AlpineSince is { } since ? $" {AtxSchema.AlpineNote(since)}." : string.Empty),
                         valueStart, CompletionTarget.ValueRegion,
                         priority: 10 - value));
                 }
@@ -259,8 +328,37 @@ public static class AtxCompletion
                     valueStart, CompletionTarget.ValueRegion));
                 break;
 
-            case AtxSchema.KeyFile when scope == AtxKeyScope.Frame:
-            case AtxSchema.KeyAlphaMask when scope == AtxKeyScope.Header:
+            case AtxSchema.KeyRandomStart:
+                results.Add(new AtxCompletionData("true", "true",
+                    "The first frame is picked at random each time the texture is loaded.",
+                    valueStart, CompletionTarget.ValueRegion, 1));
+                results.Add(new AtxCompletionData("false", "false",
+                    "The texture starts at its first frame.",
+                    valueStart, CompletionTarget.ValueRegion));
+                break;
+
+            case AtxSchema.KeyEnabled:
+                results.Add(new AtxCompletionData("true", "true",
+                    "The section is used.",
+                    valueStart, CompletionTarget.ValueRegion));
+                results.Add(new AtxCompletionData("false", "false",
+                    $"The section is not used. {info.Details}",
+                    valueStart, CompletionTarget.ValueRegion, 1));
+                break;
+
+            case AtxSchema.KeyColor:
+            case AtxSchema.KeyPulseColor:
+                foreach (var (color, description) in Colors)
+                {
+                    results.Add(new AtxCompletionData(
+                        color, TomlText.QuoteBasicString(color), description,
+                        valueStart, CompletionTarget.ValueRegion, priority: -results.Count));
+                }
+                break;
+
+            case AtxSchema.KeyFile:
+            case AtxSchema.KeyAlphaMask:
+            case AtxSchema.KeyTexture:
                 foreach (string name in ImageNames(document.AtxFolder))
                 {
                     results.Add(new AtxCompletionData(
@@ -299,10 +397,7 @@ public static class AtxCompletion
     public static string Describe(AtxKeyInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
-        var parts = new List<string> { info.Summary, info.Details };
-        if (info.DefaultText is { Length: > 0 } d) parts.Add($"Default: {d}.");
-        if (info.RuntimeEvent is { Length: > 0 } e) parts.Add($"Level event: {e}.");
-        return string.Join(Environment.NewLine + Environment.NewLine, parts);
+        return string.Join(Environment.NewLine + Environment.NewLine, HeaderViewModel.Documentation(info));
     }
 
     private static int LineStart(string text, int offset)

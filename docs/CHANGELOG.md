@@ -5,6 +5,7 @@
 Maps of the Cube engine games (Cube, AssaultCube, Cube 2: Sauerbraten and Tesseract) convert to group files for Alpine
 Faction's level editor, with their textures, lights, items, map models and teleporters. Meshes get two new checks with
 fixes, glTF export can write TGA textures, and a static mesh imported from glTF keeps its object's origin as its pivot.
+Animated textures get the random order, drawing settings and detail textures of Alpine Faction 1.5.0 and 1.6.0.
 A command-line program, `cairn-cli`, does Cairn's file work for scripts and AI agents.
 
 **Suite**
@@ -20,6 +21,41 @@ A command-line program, `cairn-cli`, does Cairn's file work for scripts and AI a
   [skill](ai/skills/rf-modding/SKILL.md) for AI agents.
 - Fixed **which copy of a file Cairn shows and checks** when the game's packfiles hold several: it is now the one the game
   uses, the last loaded (before, the first by name). A packfile the game does not load no longer hides a stock file.
+
+**Animated textures (ATX)**
+
+- Added the **`.atx` settings of Alpine Faction 1.6.0**: the animation mode **Random** (`animation_mode = 4`), a random
+  first frame (`random_start`), and the `[render]` section, which sets how the texture wraps and scrolls, sharp pixels,
+  self-illumination and an alpha cutoff. Also the **detail texture** of 1.5.0 (`[detail]`). They have controls in the
+  settings form (**First frame**, **Rendering**, **Detail texture**), completion and hover help in the source editor,
+  and their place in the ATX format reference, with the version each one needs. See
+  [Set how the texture is drawn](USAGE.md#set-how-the-texture-is-drawn) and the
+  [list of keys](REFERENCE.md#atx-file-format).
+- Added the **maps and the tint of Alpine Faction 1.6.0**: a normal map (`[normal]`), a glow map that can pulse
+  (`[glow]`), specular highlights with or without a map (`[specular]`), a height map (`[height]`) and `color` in
+  `[render]`. Each has a group in the settings form, with a sample beside every colour, and completion and hover help
+  in the source editor. See [Add bumps, glow, highlights or depth](USAGE.md#add-bumps-glow-highlights-or-depth).
+- The preview (and that of an `.atx` in a packfile) shows the tint, the glow with its pulse, bumps and highlights, lit
+  by one lamp that you drag over the picture; **Reset light** puts it back. The height map is checked but not drawn.
+- Added to the **preview** (and that of an `.atx` in a packfile): wrapping, scroll, the alpha cutoff and the detail
+  texture. In the tab, **Tile** turns itself on when the file sets a wrap or scroll key, **Light** darkens the surface to
+  show what self-illumination keeps visible, **Detail** hides the detail texture, and **Start over** begins again as
+  when a level loads.
+- Added **checks for the new settings**: **ATX017** to **ATX019**, **ATX038** to **ATX047** and **ATX050** to **ATX056**
+  (see the [problem codes](REFERENCE.md#animated-texture-problem-codes)). **ATX024** now recognises a section name in
+  capitals, with a fix.
+- Added **ATX008**: a frame or alpha mask with the `.atx` file's own name. **ATX004** now also covers an alpha mask that
+  names an `.atx`.
+- Added the samples `samples/atx/hazard_flicker.atx` and `samples/atx/lamp_panel.atx`, which use the new settings.
+- Added `cairn-cli schema atx`, which lists the sections and keys of an `.atx` with their ranges, defaults and versions.
+- Changed **ATX027**: a frame or alpha mask name of more than 31 characters is an error, because the game refuses to load
+  the texture. The `.atx` file's own name is still a warning.
+- Changed **ATX011** and **ATX013** for a TGA beside a PNG or JPG. With power-of-two sizes this is now an error, since
+  only the TGA gets mip levels; with other sizes there is nothing to report. Before, both cases were a warning that the
+  match could not be verified.
+- Fixed **converting a frame list written as `frame = [...]`** to the standard layout: a second copy of the list stayed
+  in the file, and settings Cairn does not know were lost from its entries.
+- Fixed **a new `[header]` section** placed above settings that stood outside any section, which then became part of it.
 
 **Meshes and animations**
 
@@ -77,6 +113,16 @@ A command-line program, `cairn-cli`, does Cairn's file work for scripts and AI a
   that nobody can see get the invisible texture `sld_invisible01.tga`, which costs no lightmap. Faces where the map
   shows the sky get that texture too, without the show-sky flag. An `.ogz` is centred on the middle of its geometry, and
   the report names the map point at the origin.
+- **Material maps and scrolling** of an `.ogz`'s textures are carried in `.atx` files for Alpine Faction 1.6.0 and later:
+  normal, specular, height and glow maps (with the glow's colour and pulse), scrolling and the texture's colour. Each
+  texture that has any of them gets an `.atx` beside the group file, which its faces name; plain textures stay `.tga`.
+  Shine and relief are approximate, and environment reflections are not carried; the level information file counts both.
+  On by default (**Material maps and scrolling** in the Convert window, `materialMaps` in `cairn-cli`).
+- **See-through geometry** of an `.ogz` (cubes with the alpha material: glass, grilles, waterfalls) stays see-through. It
+  becomes detail brushes of its own, and what is behind it is there; its textures get a copy (`_a`) whose alpha channel
+  is the opacity the game shows, from `texalpha` and the alpha images. The level information file and the report count
+  what was carried and left out (the opacity of the faces' backs, Tesseract's refraction). Every other wall texture is
+  written without an alpha channel, since Red Faction would take it for transparency and the games do not.
 - The map's **objects** become Red Faction ones, named as the editor names new objects: steady lights, respawn points by
   team, capture-the-flag flags, pickups as the nearest Red Faction items, and jump pads as push regions with the jump pad
   and mass independent flags. A `.cgz`'s items, flags and respawn points stand 1 m above the floor. Map models (`.md2`,

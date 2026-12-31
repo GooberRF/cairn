@@ -39,6 +39,12 @@ public sealed record CubeConvertOptions
     public bool CopyTextures { get; init; } = true;
 
     /// <summary>
+    /// <c>.ogz</c>: write an <c>.atx</c> for each texture that has more than an image (normal, specular, height and glow
+    /// maps, scrolling, a colour), which its faces name; Alpine Faction 1.6.0 shows them. Needs <see cref="CopyTextures"/>.
+    /// </summary>
+    public bool MaterialMaps { get; init; } = true;
+
+    /// <summary>
     /// The kinds of objects converted (lights, items, spawns, regions for jump pads, <see cref="TeleporterKinds"/> for
     /// teleporters, Alpine meshes for map models and teleporter models).
     /// </summary>

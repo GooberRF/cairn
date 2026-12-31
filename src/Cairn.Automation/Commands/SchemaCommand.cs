@@ -5,17 +5,28 @@ using Cairn.Tbl.Schema;
 
 namespace Cairn.Automation.Commands;
 
-/// <summary><c>schema</c>: what a game table holds, in the order the game reads it, or the tables there are.</summary>
+/// <summary><c>schema</c>: what a game table or an animated texture holds, or the tables and formats there are.</summary>
 public sealed class SchemaCommand : ICommand
 {
     public string Name => "schema";
 
-#if CAIRN_MODULE_TBL
     public CommandResult Run(CommandContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        string? filter = context.Arguments.Text("filter");
-        if (context.Arguments.Text("table") is not { } name) return Tables(filter);
+        string? filter = context.Arguments.Text("filter"), name = context.Arguments.Text("table");
+#if CAIRN_MODULE_ATX
+        if (name is not null && AtxSchemaOutput.IsMeant(name)) return new CommandResult(AtxSchemaOutput.Json(filter), WriteTable);
+#endif
+#if CAIRN_MODULE_TBL
+        return name is null ? Tables(filter) : Table(name, filter);
+#else
+        throw AutomationException.Failed("This build has no tables module, so it has no table schemas.");
+#endif
+    }
+
+#if CAIRN_MODULE_TBL
+    private static CommandResult Table(string name, string? filter)
+    {
         var table = TblSchemaSet.Default.Find(name) ?? TblSchemaSet.Default.Find(name + ".tbl")
             ?? throw AutomationException.Failed($"Cairn has no schema for a table named '{name}'. Use schema without a table to list those it has.");
 
@@ -37,7 +48,12 @@ public sealed class SchemaCommand : ICommand
     {
         var tables = TblSchemaSet.Default.Tables.Where(t => InputFiles.Matches(filter, t.ToString()) || InputFiles.Matches(filter, t.Title))
             .OrderBy(t => t.ToString(), StringComparer.OrdinalIgnoreCase).ToList();
-        return new CommandResult(new JsonObject { ["total"] = tables.Count, ["tables"] = new JsonArray([.. tables.Select(Head)]) }, WriteTables);
+        var json = new JsonObject { ["total"] = tables.Count, ["tables"] = new JsonArray([.. tables.Select(Head)]) };
+#if CAIRN_MODULE_ATX
+        var atx = AtxSchemaOutput.Head();
+        if (InputFiles.Matches(filter, atx["format"]!.ToString()) || InputFiles.Matches(filter, atx["title"]!.ToString())) json["formats"] = new JsonArray(atx);
+#endif
+        return new CommandResult(json, WriteTables);
     }
 
     private static JsonObject Head(TblTableSchema table)
@@ -158,14 +174,16 @@ public sealed class SchemaCommand : ICommand
     private static void WriteTables(JsonObject json, TextWriter output)
     {
         foreach (var table in json["tables"]!.AsArray().OfType<JsonObject>()) output.WriteLine($"{table["table"],-24}  {Title(table)}");
+        foreach (var format in (json["formats"]?.AsArray() ?? []).OfType<JsonObject>()) output.WriteLine($"{format["format"],-24}  {Title(format)}");
     }
+#endif
 
     private static string Title(JsonObject table) =>
         $"{table["title"]}{(table["alpineSince"] is { } since ? $" (Alpine Faction {since})" : "")}{(table["editorOnly"] is null ? "" : " (level editor only)")}";
 
     private static void WriteTable(JsonObject json, TextWriter output)
     {
-        output.WriteLine($"{json["table"]}: {Title(json)}");
+        output.WriteLine($"{json["table"] ?? json["format"]}: {Title(json)}");
         if (json["doc"] is { } doc) output.WriteLine(doc);
         if (json["anyOrder"] is not null) output.WriteLine("The options may come in any order.");
         var fields = json["fields"]!.AsArray().OfType<JsonObject>().ToLookup(f => f["section"]?.ToString());
@@ -208,7 +226,4 @@ public sealed class SchemaCommand : ICommand
         "repeat" => "may repeat",
         _ => $"{p.Key} {p.Value}",
     }));
-#else
-    public CommandResult Run(CommandContext context) => throw AutomationException.Failed("This build has no tables module, so it has no table schemas.");
-#endif
 }

@@ -22,6 +22,8 @@
     <ProjectReference Include="..\..\Rfa\Cairn.Rfa.Core\Cairn.Rfa.Core.csproj" />
     <!-- VfxFromV3d / VfxEdit / VfxWriter for the spinning teleporter models of Cube-engine maps. -->
     <ProjectReference Include="..\..\Vfx\Cairn.Vfx.Core\Cairn.Vfx.Core.csproj" />
+    <!-- AtxEditor / AtxSchema for the material maps of Cube-engine maps. -->
+    <ProjectReference Include="..\..\Atx\Cairn.Atx.Core\Cairn.Atx.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

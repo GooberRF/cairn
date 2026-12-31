@@ -30,7 +30,8 @@ Commands:
                replaced and removed. Writes files.
   rules        Explains the rule codes that check reports: title, severity and what to do about
                each.
-  schema       Shows what a game table holds: its sections, and their fields with types and order.
+  schema       Shows what a game table, or an animated texture (.atx), holds: its sections, and
+               their fields with types and order.
   help         Shows the commands, or one command's arguments.
 
 Exit codes:

@@ -1,0 +1,42 @@
+# hazard_flicker.atx — frames in a random order, and the [render] and [detail] sections.
+# Random, random_start and [render] are in Alpine Faction 1.6.0 and later, [detail] in 1.5.0 and later.
+
+[header]
+frame_time = 120
+
+# 4 = Random: any frame but the one showing.
+animation_mode = 4
+
+# Start on another frame each time a level loads.
+random_start = true
+
+format = "8888"
+alpha_mask = "hazard_strip_mask.tga"
+
+[render]
+# Hard pixels up close.
+filter = "nearest"
+
+# A quarter of the texture's width every second, for ever.
+scroll_u = 0.25
+
+# Never darker than half brightness.
+self_illumination = 0.5
+
+# Cut out whatever the mask leaves less than half visible.
+alpha_test = 0.5
+
+[detail]
+# Tiled four times across the texture, faintly.
+texture = "hazard_strip_mask.tga"
+scale = 4
+strength = 0.5
+
+[[frame]]
+file = "hazard_strip_00.tga"
+
+[[frame]]
+file = "hazard_strip_02.tga"
+
+[[frame]]
+file = "hazard_strip_05.tga"

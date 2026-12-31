@@ -77,14 +77,19 @@ public static class AtxParser
 
         diagnostics.AddRange(StructureDiagnostics(layout));
 
-        var headerEntries = new Dictionary<string, AtxKeyEntry>(StringComparer.Ordinal);
+        var tableEntries = new Dictionary<AtxKeyScope, IReadOnlyDictionary<string, AtxKeyEntry>>();
         var frameEntries = new List<IReadOnlyDictionary<string, AtxKeyEntry>>();
-        var model = BuildModel(text, blocks, layout, headerEntries, frameEntries);
+        var model = BuildModel(text, blocks, layout, tableEntries, frameEntries);
 
         return new AtxParseResult
         {
             Text = text,
-            SyntaxMap = new SyntaxMap(text, lines, lineEnding, blocks, preamble, headerEntries, frameEntries),
+            SyntaxMap = new SyntaxMap(text, lines, lineEnding, blocks, preamble, tableEntries, frameEntries)
+            {
+                FrameArrayKey = layout.FrameArrayKey,
+                FrameArrayReadWhole = layout.FrameNotTablesSpan is null,
+                MisshapenTables = [.. layout.Tables.Where(t => t.NotTableSpan is not null).Select(t => t.Scope)],
+            },
             Model = model,
             Diagnostics = diagnostics,
             IsCanonical = layout.NonCanonical.Count == 0,
@@ -92,7 +97,7 @@ public static class AtxParser
         };
     }
 
-    private static readonly Dictionary<string, AtxKeyEntry> EmptyKeys = new(StringComparer.Ordinal);
+    private static readonly Dictionary<AtxKeyScope, IReadOnlyDictionary<string, AtxKeyEntry>> EmptyKeys = [];
 
     /// <summary>
     /// Tomlyn names the tokens it was reading — "(token: `closebracketdouble`)" — which means
@@ -134,16 +139,28 @@ public static class AtxParser
 
     private sealed record RawFrame(IReadOnlyList<RawKeyValue> Items, TextSpan DeclSpan);
 
+    /// <summary>One of the sections that are single tables (<see cref="AtxSchema.TableScopes"/>).</summary>
+    private sealed class RawTable(AtxKeyScope scope)
+    {
+        public AtxKeyScope Scope { get; } = scope;
+        public AtxBlockKind Kind { get; } = Enum.GetValues<AtxBlockKind>().First(k => SyntaxMap.ScopeOf(k) == scope);
+        public List<RawKeyValue>? Items { get; set; }
+        public TextSpan? Decl { get; set; }
+        public TextSpan? NotTableSpan { get; set; }
+    }
+
     private sealed class Layout
     {
         public List<(AtxBlockKind Kind, int FrameIndex, TextSpan Decl)> Declarations { get; } = [];
-        public List<RawKeyValue>? Header { get; set; }
-        public TextSpan? HeaderDecl { get; set; }
+        public IReadOnlyList<RawTable> Tables { get; } = [.. AtxSchema.TableScopes.Select(s => new RawTable(s))];
         public List<RawFrame> Frames { get; } = [];
         public List<UnknownKey> UnknownTopLevel { get; } = [];
         public HashSet<NonCanonicalReason> NonCanonical { get; } = [];
         public TextSpan? FrameNotTablesSpan { get; set; }
-        public TextSpan? HeaderNotTableSpan { get; set; }
+        public TextSpan? FrameArrayKey { get; set; }
+
+        /// <summary>The section a root name stands for, or null when it is not a single table.</summary>
+        public RawTable? Table(string name) => Tables.FirstOrDefault(t => AtxSchema.TableName(t.Scope) == name);
     }
 
     private static Layout ReadLayout(DocumentSyntax doc, string text, LineMap lines)
@@ -158,28 +175,31 @@ public static class AtxParser
             string root = dotted ? name[..name.IndexOf('.')] : name;
             var lineSpan = LineSpanOf(lines, kv);
 
-            if (root == AtxSchema.HeaderTable)
+            if (layout.Table(root) is { } section)
             {
+                bool isHeader = section.Scope == AtxKeyScope.Header;
                 if (dotted)
                 {
-                    layout.NonCanonical.Add(NonCanonicalReason.HeaderAsDottedKeys);
-                    layout.Header ??= [];
-                    layout.Header.Add(new RawKeyValue(name[(root.Length + 1)..], true, keySpan,
+                    layout.NonCanonical.Add(isHeader
+                        ? NonCanonicalReason.HeaderAsDottedKeys : NonCanonicalReason.SectionAsDottedKeys);
+                    section.Items ??= [];
+                    section.Items.Add(new RawKeyValue(name[(root.Length + 1)..], true, keySpan,
                         kv.Value, SpanOfValue(kv.Value, text), lineSpan));
-                    layout.HeaderDecl ??= lineSpan;
-                    layout.Declarations.Add((AtxBlockKind.Header, -1, keySpan));
+                    section.Decl ??= lineSpan;
+                    layout.Declarations.Add((section.Kind, -1, keySpan));
                 }
                 else if (kv.Value is InlineTableSyntax inline)
                 {
-                    layout.NonCanonical.Add(NonCanonicalReason.HeaderAsInlineTable);
-                    layout.Header ??= [];
-                    layout.Header.AddRange(ReadInlineTable(inline, text, lines, layout));
-                    layout.HeaderDecl ??= lineSpan;
-                    layout.Declarations.Add((AtxBlockKind.Header, -1, keySpan));
+                    layout.NonCanonical.Add(isHeader
+                        ? NonCanonicalReason.HeaderAsInlineTable : NonCanonicalReason.SectionAsInlineTable);
+                    section.Items ??= [];
+                    section.Items.AddRange(ReadInlineTable(inline, text, lines, layout));
+                    section.Decl ??= lineSpan;
+                    layout.Declarations.Add((section.Kind, -1, keySpan));
                 }
                 else
                 {
-                    layout.HeaderNotTableSpan ??= lineSpan;
+                    section.NotTableSpan ??= lineSpan;
                     layout.Declarations.Add((AtxBlockKind.Other, -1, keySpan));
                 }
                 continue;
@@ -188,6 +208,7 @@ public static class AtxParser
             if (root == AtxSchema.FrameArray && !dotted)
             {
                 layout.Declarations.Add((AtxBlockKind.Other, -1, keySpan));
+                layout.FrameArrayKey ??= keySpan;
                 if (kv.Value is ArraySyntax arr)
                 {
                     layout.NonCanonical.Add(NonCanonicalReason.FramesAsInlineTableArray);
@@ -215,29 +236,30 @@ public static class AtxParser
             layout.Declarations.Add((AtxBlockKind.Other, -1, keySpan));
         }
 
-        // Tables: [header], [[frame]], anything else.
+        // Tables: the single sections, [[frame]], anything else.
         foreach (var table in doc.Tables)
         {
             if (table.Name is null) continue;
             var (name, dotted, _) = KeyNameAndSpan(table.Name, text);
             var declSpan = DeclarationSpan(table, text, lines);
+            var section = dotted ? null : layout.Table(name);
 
-            if (!dotted && name == AtxSchema.HeaderTable && table is TableSyntax)
+            if (section is not null && table is TableSyntax)
             {
-                layout.Header ??= [];
-                layout.Header.AddRange(ReadTableItems(table, text, lines, layout));
-                layout.HeaderDecl = declSpan;
-                layout.Declarations.Add((AtxBlockKind.Header, -1, declSpan));
+                section.Items ??= [];
+                section.Items.AddRange(ReadTableItems(table, text, lines, layout));
+                section.Decl = declSpan;
+                layout.Declarations.Add((section.Kind, -1, declSpan));
             }
             else if (!dotted && name == AtxSchema.FrameArray && table is TableArraySyntax)
             {
                 layout.Frames.Add(new RawFrame(ReadTableItems(table, text, lines, layout), declSpan));
                 layout.Declarations.Add((AtxBlockKind.Frame, layout.Frames.Count - 1, declSpan));
             }
-            else if (!dotted && name == AtxSchema.HeaderTable)
+            else if (section is not null)
             {
                 // [[header]] — an array of tables, which the game does not read as [header].
-                layout.HeaderNotTableSpan ??= declSpan;
+                section.NotTableSpan ??= declSpan;
                 layout.Declarations.Add((AtxBlockKind.Other, -1, declSpan));
             }
             else if (!dotted && name == AtxSchema.FrameArray)
@@ -248,8 +270,8 @@ public static class AtxParser
             }
             else
             {
-                if (dotted && (name.StartsWith(AtxSchema.HeaderTable + ".", StringComparison.Ordinal)
-                    || name.StartsWith(AtxSchema.FrameArray + ".", StringComparison.Ordinal)))
+                if (dotted && name[..name.IndexOf('.')] is var root
+                    && (root == AtxSchema.FrameArray || layout.Table(root) is not null))
                 {
                     layout.NonCanonical.Add(NonCanonicalReason.SubTable);
                 }
@@ -275,7 +297,20 @@ public static class AtxParser
 
     private static IEnumerable<Diagnostic> StructureDiagnostics(Layout layout)
     {
-        if (layout.HeaderNotTableSpan is { } hs)
+        foreach (var section in layout.Tables)
+        {
+            if (section.Scope == AtxKeyScope.Header || section.NotTableSpan is not { } ss) continue;
+            string name = AtxSchema.TableName(section.Scope);
+            yield return new Diagnostic(
+                AtxRules.BadStructure, DiagnosticSeverity.Warning,
+                $"'{name}' is not written as a [{name}] section, so all of its settings are ignored.",
+                $"Write these settings under a single [{name}] line with one key = value per line. Until then "
+                + "the texture is drawn as if they were not there.",
+                ss, null, name,
+                [new QuickFix("Convert to standard layout", QuickFixKind.ConvertToStandardLayout)])
+                { Scope = section.Scope };
+        }
+        if (layout.Table(AtxSchema.HeaderTable)!.NotTableSpan is { } hs)
         {
             // Deviation from the design table's severity: the game simply ignores a non-table
             // 'header' and loads with defaults, so this cannot be an Error by our own definition.
@@ -488,11 +523,12 @@ public static class AtxParser
         string text,
         IReadOnlyList<AtxBlock> blocks,
         Layout layout,
-        Dictionary<string, AtxKeyEntry> headerEntries,
+        Dictionary<AtxKeyScope, IReadOnlyDictionary<string, AtxKeyEntry>> tableEntries,
         List<IReadOnlyDictionary<string, AtxKeyEntry>> frameEntries)
     {
+        var tables = layout.Tables.ToDictionary(t => t.Scope, t => new TableReader(text, t));
+        foreach (var (scope, table) in tables) tableEntries[scope] = table.Entries;
         var headerBlock = blocks.FirstOrDefault(b => b.Kind == AtxBlockKind.Header);
-        var header = ReadHeader(text, layout, headerBlock, headerEntries);
 
         var frameBlocks = blocks.Where(b => b.Kind == AtxBlockKind.Frame).ToList();
         var frames = new List<AtxFrame>();
@@ -506,51 +542,132 @@ public static class AtxParser
 
         return new AtxModel
         {
-            Header = header,
+            Header = ReadHeader(tables[AtxKeyScope.Header], headerBlock),
             Frames = frames,
+            Render = ReadRender(tables[AtxKeyScope.Render]),
+            Detail = ReadDetail(tables[AtxKeyScope.Detail]),
+            Normal = ReadNormal(tables[AtxKeyScope.Normal]),
+            Glow = ReadGlow(tables[AtxKeyScope.Glow]),
+            Specular = ReadSpecular(tables[AtxKeyScope.Specular]),
+            Height = ReadHeight(tables[AtxKeyScope.Height]),
             UnknownTopLevel = layout.UnknownTopLevel,
         };
     }
 
-    private static AtxHeader ReadHeader(
-        string text, Layout layout, AtxBlock? block, Dictionary<string, AtxKeyEntry> entries)
+    /// <summary>The keys of one of the single sections, sorted into the ones the schema has and the others.</summary>
+    private sealed class TableReader
     {
-        if (layout.Header is null) return new AtxHeader { IsPresent = false };
+        private readonly string _text;
+        private readonly Dictionary<string, RawKeyValue> _items = new(StringComparer.Ordinal);
 
-        var unknown = new List<UnknownKey>();
-        Located<long>? frameTime = null, animationMode = null;
-        Located<bool>? initiallyOn = null;
-        Located<string>? format = null, alphaMask = null, material = null;
-
-        foreach (var item in layout.Header)
+        public TableReader(string text, RawTable table)
         {
-            entries[item.Key] = new AtxKeyEntry(item.Key, item.KeySpan, item.ValueSpan, item.LineSpan);
-            switch (item.Key)
+            _text = text;
+            IsPresent = table.Items is not null;
+            Decl = table.Decl;
+            foreach (var item in table.Items ?? [])
             {
-                case AtxSchema.KeyFrameTime: frameTime ??= ReadInteger(text, item); break;
-                case AtxSchema.KeyInitiallyOn: initiallyOn ??= ReadBoolean(text, item); break;
-                case AtxSchema.KeyAnimationMode: animationMode ??= ReadInteger(text, item); break;
-                case AtxSchema.KeyFormat: format ??= ReadString(text, item); break;
-                case AtxSchema.KeyAlphaMask: alphaMask ??= ReadString(text, item); break;
-                case AtxSchema.KeyMaterial: material ??= ReadString(text, item); break;
-                default: unknown.Add(new UnknownKey(item.Key, item.KeySpan, item.LineSpan)); break;
+                Entries[item.Key] = new AtxKeyEntry(item.Key, item.KeySpan, item.ValueSpan, item.LineSpan);
+                if (AtxSchema.FindKey(table.Scope, item.Key) is null) Unknown.Add(new UnknownKey(item.Key, item.KeySpan, item.LineSpan));
+                else _items.TryAdd(item.Key, item);
             }
         }
 
-        return new AtxHeader
-        {
-            IsPresent = true,
-            TableHeaderSpan = block?.DeclarationSpan ?? layout.HeaderDecl,
-            BlockSpan = block?.Span,
-            FrameTime = frameTime,
-            InitiallyOn = initiallyOn,
-            AnimationMode = animationMode,
-            Format = format,
-            AlphaMask = alphaMask,
-            Material = material,
-            UnknownKeys = unknown,
-        };
+        public bool IsPresent { get; }
+        public TextSpan? Decl { get; }
+        public Dictionary<string, AtxKeyEntry> Entries { get; } = new(StringComparer.Ordinal);
+        public List<UnknownKey> Unknown { get; } = [];
+
+        public Located<long>? Integer(string key) => _items.TryGetValue(key, out var item) ? ReadInteger(_text, item) : null;
+        public Located<bool>? Boolean(string key) => _items.TryGetValue(key, out var item) ? ReadBoolean(_text, item) : null;
+        public Located<double>? Number(string key) => _items.TryGetValue(key, out var item) ? ReadNumber(_text, item) : null;
+        public Located<string>? String(string key) => _items.TryGetValue(key, out var item) ? ReadString(_text, item) : null;
     }
+
+    private static AtxHeader ReadHeader(TableReader table, AtxBlock? block) => new()
+    {
+        IsPresent = table.IsPresent,
+        TableHeaderSpan = block?.DeclarationSpan ?? table.Decl,
+        BlockSpan = block?.Span,
+        FrameTime = table.Integer(AtxSchema.KeyFrameTime),
+        InitiallyOn = table.Boolean(AtxSchema.KeyInitiallyOn),
+        AnimationMode = table.Integer(AtxSchema.KeyAnimationMode),
+        RandomStart = table.Boolean(AtxSchema.KeyRandomStart),
+        Format = table.String(AtxSchema.KeyFormat),
+        AlphaMask = table.String(AtxSchema.KeyAlphaMask),
+        Material = table.String(AtxSchema.KeyMaterial),
+        UnknownKeys = table.Unknown,
+    };
+
+    private static AtxRender ReadRender(TableReader table) => new()
+    {
+        IsPresent = table.IsPresent,
+        TableHeaderSpan = table.Decl,
+        WrapU = table.String(AtxSchema.KeyWrapU),
+        WrapV = table.String(AtxSchema.KeyWrapV),
+        Filter = table.String(AtxSchema.KeyFilter),
+        ScrollU = table.Number(AtxSchema.KeyScrollU),
+        ScrollV = table.Number(AtxSchema.KeyScrollV),
+        SelfIllumination = table.Number(AtxSchema.KeySelfIllumination),
+        AlphaTest = table.Number(AtxSchema.KeyAlphaTest),
+        Color = table.String(AtxSchema.KeyColor),
+        UnknownKeys = table.Unknown,
+    };
+
+    private static AtxDetail ReadDetail(TableReader table) => new()
+    {
+        IsPresent = table.IsPresent,
+        TableHeaderSpan = table.Decl,
+        Texture = table.String(AtxSchema.KeyTexture),
+        Scale = table.Number(AtxSchema.KeyScale),
+        Strength = table.Number(AtxSchema.KeyStrength),
+        Enabled = table.Boolean(AtxSchema.KeyEnabled),
+        UnknownKeys = table.Unknown,
+    };
+
+    private static AtxNormal ReadNormal(TableReader table) => new()
+    {
+        IsPresent = table.IsPresent,
+        TableHeaderSpan = table.Decl,
+        Texture = table.String(AtxSchema.KeyTexture),
+        Strength = table.Number(AtxSchema.KeyStrength),
+        Enabled = table.Boolean(AtxSchema.KeyEnabled),
+        UnknownKeys = table.Unknown,
+    };
+
+    private static AtxGlow ReadGlow(TableReader table) => new()
+    {
+        IsPresent = table.IsPresent,
+        TableHeaderSpan = table.Decl,
+        Texture = table.String(AtxSchema.KeyTexture),
+        Strength = table.Number(AtxSchema.KeyStrength),
+        Color = table.String(AtxSchema.KeyColor),
+        PulseSpeed = table.Number(AtxSchema.KeyPulseSpeed),
+        PulseColor = table.String(AtxSchema.KeyPulseColor),
+        Enabled = table.Boolean(AtxSchema.KeyEnabled),
+        UnknownKeys = table.Unknown,
+    };
+
+    private static AtxSpecular ReadSpecular(TableReader table) => new()
+    {
+        IsPresent = table.IsPresent,
+        TableHeaderSpan = table.Decl,
+        Texture = table.String(AtxSchema.KeyTexture),
+        Strength = table.Number(AtxSchema.KeyStrength),
+        Gloss = table.Number(AtxSchema.KeyGloss),
+        Enabled = table.Boolean(AtxSchema.KeyEnabled),
+        UnknownKeys = table.Unknown,
+    };
+
+    private static AtxHeight ReadHeight(TableReader table) => new()
+    {
+        IsPresent = table.IsPresent,
+        TableHeaderSpan = table.Decl,
+        Texture = table.String(AtxSchema.KeyTexture),
+        Scale = table.Number(AtxSchema.KeyScale),
+        Enabled = table.Boolean(AtxSchema.KeyEnabled),
+        UnknownKeys = table.Unknown,
+    };
 
     private static AtxFrame ReadFrame(
         string text, RawFrame raw, int index, AtxBlock? block, Dictionary<string, AtxKeyEntry> entries)
@@ -660,6 +777,30 @@ public static class AtxParser
                 break;
         }
         return new Located<bool>(value, accepted, item.KeySpan, item.ValueSpan, item.LineSpan,
+            KindOf(item.Value), item.ValueSpan.GetText(text));
+    }
+
+    /// <summary>
+    /// Mirrors <c>toml::node::value&lt;double&gt;()</c>: a floating-point node is taken as-is, "nan" and
+    /// "inf" included, and an integer node when a double can hold every number up to its size.
+    /// Booleans and everything else are ignored.
+    /// </summary>
+    private static Located<double> ReadNumber(string text, RawKeyValue item)
+    {
+        double value = 0;
+        bool accepted = false;
+        switch (item.Value)
+        {
+            case FloatValueSyntax f:
+                value = f.Value;
+                accepted = true;
+                break;
+            case IntegerValueSyntax { Value: >= -AtxSchema.MaxNumberInteger and <= AtxSchema.MaxNumberInteger } i:
+                value = i.Value;
+                accepted = true;
+                break;
+        }
+        return new Located<double>(value, accepted, item.KeySpan, item.ValueSpan, item.LineSpan,
             KindOf(item.Value), item.ValueSpan.GetText(text));
     }
 

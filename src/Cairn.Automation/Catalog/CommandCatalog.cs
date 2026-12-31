@@ -208,9 +208,9 @@ public static class CommandCatalog
             { NarrowHint = "Give a code, or the start of one such as VPP." },
 
         new("schema",
-            "Shows what a game table holds: its sections, and their fields with types and order. Use it before editing a table instead of guessing a field. Without a table, lists the tables it knows.",
+            "Shows what a game table, or an animated texture (.atx), holds: its sections, and their fields with types and order. Use it before editing one instead of guessing a field. Without a table, lists what it knows.",
             [
-                new("table", ArgumentType.Text, "The table's file name, such as weapons.tbl; all tables are listed when left out.") { Positional = true },
+                new("table", ArgumentType.Text, "The table's file name, such as weapons.tbl, or atx for animated textures; everything it knows is listed when left out.") { Positional = true },
                 new("filter", ArgumentType.Text, "Only fields whose name or section matches, and the fields under them; without a table, only tables that match. Patterns are as in list.") { ValueName = "pattern" },
             ]) { NarrowHint = "Narrow with --filter, or raise --max-chars." },
 

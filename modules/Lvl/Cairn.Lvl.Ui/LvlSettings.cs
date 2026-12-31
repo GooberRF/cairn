@@ -252,6 +252,7 @@ public sealed class LvlSettings(Func<ModuleSettings?> store)
         public float? Cube1Scale { get; set; }
         public int DetailLevel { get; set; } = 1;
         public bool CopyTextures { get; set; } = true;
+        public bool MaterialMaps { get; set; } = true;
         public int Objects { get; set; } = (int)LvlObjectKinds.All;
 
         /// <summary>True when the user last cleared the name prefix (off stays off); the prefix itself is derived per map, never stored.</summary>
@@ -270,6 +271,7 @@ public sealed class LvlSettings(Func<ModuleSettings?> store)
                 Scale = scale,
                 DetailLevel = CubeConvertOptions.IsValidDetailLevel(DetailLevel) ? DetailLevel : 1,
                 CopyTextures = CopyTextures,
+                MaterialMaps = MaterialMaps,
                 Objects = (LvlObjectKinds)Objects & LvlObjectKinds.All,
                 NamePrefix = NoNamePrefix || mapName is null ? "" : CubeConvertOptions.DefaultNamePrefix(mapName),
             };
@@ -281,7 +283,7 @@ public sealed class LvlSettings(Func<ModuleSettings?> store)
             var dto = new CubeDto
             {
                 SauerbratenScale = SauerbratenScale, TesseractScale = TesseractScale, AssaultCubeScale = AssaultCubeScale, Cube1Scale = Cube1Scale,
-                DetailLevel = options.DetailLevel, CopyTextures = options.CopyTextures, Objects = (int)(options.Objects & LvlObjectKinds.All),
+                DetailLevel = options.DetailLevel, CopyTextures = options.CopyTextures, MaterialMaps = options.MaterialMaps, Objects = (int)(options.Objects & LvlObjectKinds.All),
                 NoNamePrefix = string.IsNullOrEmpty(options.NamePrefix),
             };
             // the game's own scale is not stored, so a later change of the default reaches the user

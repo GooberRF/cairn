@@ -12,7 +12,11 @@ public enum NonCanonicalReason
     HeaderAsInlineTable,
     /// <summary>Header fields assigned through top-level dotted keys, e.g. <c>header.frame_time = 80</c>.</summary>
     HeaderAsDottedKeys,
-    /// <summary>A dotted key inside <c>[header]</c> or a <c>[[frame]]</c>.</summary>
+    /// <summary><c>render = {...}</c> or <c>detail = {...}</c> instead of a section.</summary>
+    SectionAsInlineTable,
+    /// <summary>Fields of <c>[render]</c> or <c>[detail]</c> assigned through top-level dotted keys.</summary>
+    SectionAsDottedKeys,
+    /// <summary>A dotted key inside a section or a <c>[[frame]]</c>.</summary>
     DottedKeyInTable,
     /// <summary>A sub-table such as <c>[header.extra]</c>.</summary>
     SubTable,

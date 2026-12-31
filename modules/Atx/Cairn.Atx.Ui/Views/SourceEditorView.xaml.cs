@@ -290,9 +290,9 @@ public partial class SourceEditorView : UserControl
 
     /// <summary>
     /// Diagnostics under the pointer win, because that is what the user is asking about; otherwise
-    /// a key name shows its schema documentation.
+    /// a key or section name shows its schema documentation, and a colour a sample of it.
     /// </summary>
-    private object? BuildTooltip(int offset)
+    internal object? BuildTooltip(int offset)
     {
         var markers = _squiggles.MarkersAt(offset);
         if (markers.Count > 0)
@@ -328,32 +328,49 @@ public partial class SourceEditorView : UserControl
             return panel;
         }
 
-        var info = KeyAt(offset);
-        if (info is null) return null;
-        return new TextBlock
+        if (_document is null) return null;
+        var map = _document.Parse.SyntaxMap;
+        if (map.ScopeAt(offset) is { } section && map.BlockAt(offset)!.DeclarationSpan.ContainsInclusive(offset))
+            return Text(AtxCompletion.Describe(section));
+        if (EntryAt(offset) is not var (entry, info)) return null;
+        if (entry.KeySpan.ContainsInclusive(offset)) return Text(AtxCompletion.Describe(info));
+        if (info.Kind != AtxValueKind.Color
+            || AtxColor.Parse(map.Text.Substring(entry.ValueSpan.Start, entry.ValueSpan.Length).Trim('"', '\'')) is not { } color)
+            return null;
+        var sample = new StackPanel { Orientation = Orientation.Horizontal };
+        sample.Children.Add(new Border
         {
-            Text = AtxCompletion.Describe(info),
-            TextWrapping = TextWrapping.Wrap,
-            MaxWidth = 440,
-        };
+            Width = 40,
+            Height = 20,
+            Margin = new Thickness(0, 0, 8, 0),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brushes.Gray,
+            Background = ColorFieldViewModel.SwatchOf(color),
+        });
+        sample.Children.Add(Text($"Red {color.R}, green {color.G}, blue {color.B}"));
+        return sample;
+
+        static TextBlock Text(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 };
     }
 
-    /// <summary>The schema key whose name token sits under <paramref name="offset"/>, if any.</summary>
-    private AtxKeyInfo? KeyAt(int offset)
+    /// <summary>The assignment whose key or value sits under <paramref name="offset"/> and its schema key, if any.</summary>
+    private (AtxKeyEntry Entry, AtxKeyInfo Info)? EntryAt(int offset)
     {
         if (_document is null) return null;
         var map = _document.Parse.SyntaxMap;
         var block = map.BlockAt(offset);
-        var scope = block?.Kind == AtxBlockKind.Frame ? AtxKeyScope.Frame : AtxKeyScope.Header;
+        if (map.ScopeAt(offset) is not { } scope) return null;
 
         var entries = scope == AtxKeyScope.Frame && block is { FrameIndex: >= 0 }
             && block.FrameIndex < map.FrameKeys.Count
             ? map.FrameKeys[block.FrameIndex]
-            : map.HeaderKeys;
+            : map.TableKeys(scope);
 
         foreach (var entry in entries.Values)
         {
-            if (entry.KeySpan.ContainsInclusive(offset)) return AtxSchema.FindKey(scope, entry.Key);
+            if ((entry.KeySpan.ContainsInclusive(offset) || entry.ValueSpan.ContainsInclusive(offset))
+                && AtxSchema.FindKey(scope, entry.Key) is { } info)
+                return (entry, info);
         }
         return null;
     }
@@ -394,11 +411,11 @@ public partial class SourceEditorView : UserControl
     private void OnTextEntered(object? sender, TextCompositionEventArgs e)
     {
         if (_completion is not null) return;
-        // Typing a letter at the start of a key, or the first character of a value, is enough of a
-        // hint to offer completion; anything else would be noise.
+        // Typing a letter at the start of a key, the first character of a value, or the bracket of a
+        // section is enough of a hint to offer completion; anything else would be noise.
         if (e.Text.Length != 1) return;
         char c = e.Text[0];
-        if (!char.IsLetterOrDigit(c) && c is not ('_' or '"' or '=')) return;
+        if (!char.IsLetterOrDigit(c) && c is not ('_' or '"' or '=' or '[')) return;
         ShowCompletion();
     }
 

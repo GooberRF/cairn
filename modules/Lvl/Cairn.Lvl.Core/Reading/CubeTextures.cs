@@ -48,12 +48,19 @@ public sealed class CubeTextures : ICubeCommandSink
         public int Slot = Unbound;
         public float Scale = 1;
         public int Rotation, OffsetX, OffsetY;
+        public Vector2 Scroll;
+        public Vector3 Color = Vector3.One;
+        public float AlphaFront = OgzVSlot.DefaultAlphaFront, AlphaBack, Refraction;
+        public ImmutableArray<CubeShaderParam> Params = [];
     }
 
-    private sealed class SlotRecord(string? name)
+    private sealed class SlotRecord(string? name, string shader, ImmutableArray<CubeShaderParam> shaderParams)
     {
         public string? Name { get; } = name;
         public int Root = -1;
+        public string Shader { get; } = shader;
+        public ImmutableArray<CubeShaderParam> Params { get; } = shaderParams;
+        public Dictionary<CubeMapKind, string?> Maps { get; } = [];
     }
 
     private static readonly HashSet<string> Materials = new(StringComparer.Ordinal)
@@ -62,7 +69,10 @@ public sealed class CubeTextures : ICubeCommandSink
         "lava", "lava1", "lava2", "lava3", "lava4", "clip", "noclip", "gameclip", "death", "nogi", "alpha",
     };
 
-    /// <summary>Commands that only touch shaders, materials, decals, sounds or rendering, not world slots or their UVs.</summary>
+    /// <summary>
+    /// Commands that do not change which image a world slot shows or its UVs. The shader, scroll, colour, opacity and
+    /// refraction ones are kept for <see cref="Material"/> all the same.
+    /// </summary>
     private static readonly HashSet<string> NoEffect = new(StringComparer.Ordinal)
     {
         "setshader", "setshaderparam", "setpixelparam", "setvertexparam", "setuniformparam", "materialreset", "decalreset",
@@ -76,13 +86,19 @@ public sealed class CubeTextures : ICubeCommandSink
     private readonly List<string?> _mapModels = [];
     private bool _lastWasMaterial; // Sauerbraten: sub-textures after a material's texture belong to the material
     private int _current = -1; // Tesseract: the slot the tex* commands change (-1 none, or not a world slot)
+    private string _shader = CubeWorldShaders.Default; // what the next slot takes, with its parameters
+    private readonly List<CubeShaderParam> _params = [];
     private readonly CubeScript _script;
 
     private CubeTextures(CubeGame game, IReadOnlyList<OgzVSlot> fileSlots, CubeFiles files, CancellationToken cancellationToken)
     {
         _game = game;
         foreach (var v in fileSlots)
-            _vslots.Add(new VSlot { Changed = v.Changed, Scale = v.Scale, Rotation = v.Rotation, OffsetX = v.OffsetX, OffsetY = v.OffsetY });
+            _vslots.Add(new VSlot
+            {
+                Changed = v.Changed, Scale = v.Scale, Rotation = v.Rotation, OffsetX = v.OffsetX, OffsetY = v.OffsetY, Scroll = v.Scroll, Color = v.Color,
+                AlphaFront = v.AlphaFront, AlphaBack = v.AlphaBack, Refraction = v.Refraction, Params = v.Params,
+            });
         for (int i = 0; i < fileSlots.Count; i++)
             if (fileSlots[i].Previous >= 0 && fileSlots[i].Previous < fileSlots.Count) _vslots[fileSlots[i].Previous].Next = i;
         _script = new CubeScript(files, this, cancellationToken);
@@ -151,6 +167,40 @@ public sealed class CubeTextures : ICubeCommandSink
     /// </summary>
     public CubeFaceTexture Resolve(int index)
     {
+        if (Drawn(index) is not var (v, root, slot, source))
+            return new CubeFaceTexture(index, -1, NoTextureImage(_game), 1, 0, 0, 0, CubeTextureSource.NoTexture);
+        return new CubeFaceTexture(index, v.Slot, ImagePath(slot.Name),
+            Own(v, root, OgzVSlotFields.Scale).Scale,
+            Own(v, root, OgzVSlotFields.Rotation).Rotation,
+            Own(v, root, OgzVSlotFields.Offset).OffsetX,
+            Own(v, root, OgzVSlotFields.Offset).OffsetY,
+            source);
+    }
+
+    /// <summary>
+    /// What the slot of a face with texture index <paramref name="index"/> has besides its image (see
+    /// <see cref="Resolve"/>), or null where the game draws no slot. A virtual slot's shader parameters go before its
+    /// slot's; its scroll, colour, opacity and refraction are its own where it changed them.
+    /// </summary>
+    public CubeFaceMaterial? Material(int index)
+    {
+        if (Drawn(index) is not var (v, root, slot, _)) return null;
+        var alpha = Own(v, root, OgzVSlotFields.Alpha);
+        return new CubeFaceMaterial(_game, slot.Shader, CubeWorldShaders.Find(_game, slot.Shader) ?? CubeShaderUses.None, slot.Name, slot.Maps,
+            [.. (v.Changed & OgzVSlotFields.ShaderParams) != 0 ? v.Params : [], .. slot.Params],
+            Own(v, root, OgzVSlotFields.Scroll).Scroll, Own(v, root, OgzVSlotFields.Color).Color, Own(v, root, OgzVSlotFields.Rotation).Rotation)
+        {
+            AlphaFront = Unit(alpha.AlphaFront, OgzVSlot.DefaultAlphaFront), AlphaBack = Unit(alpha.AlphaBack, 0),
+            Refraction = Unit(Own(v, root, OgzVSlotFields.Refract).Refraction, 0),
+        };
+    }
+
+    /// <summary>A number of a map file or config held to 0 to 1, or <paramref name="usual"/> when it is not finite.</summary>
+    private static float Unit(float v, float usual) => float.IsFinite(v) ? Math.Clamp(v, 0, 1) : usual;
+
+    /// <summary>The virtual slot, its slot's root and the slot the game draws for a texture index, or null for its "no texture" image.</summary>
+    private (VSlot V, VSlot Root, SlotRecord Slot, CubeTextureSource Source)? Drawn(int index)
+    {
         var source = CubeTextureSource.Slot;
         VSlot? v = index >= 0 && index < _vslots.Count && _vslots[index].Slot != Unbound ? _vslots[index] : null;
         if (v is null)
@@ -158,18 +208,13 @@ public sealed class CubeTextures : ICubeCommandSink
             source = CubeTextureSource.DefaultGeometry;
             if (_slots.Count > 1 && _slots[1].Root >= 0 && _slots[1].Root < _vslots.Count) v = _vslots[_slots[1].Root];
         }
-        if (v is null || v.Slot < 0 || v.Slot >= _slots.Count)
-            return new CubeFaceTexture(index, -1, NoTextureImage(_game), 1, 0, 0, 0, CubeTextureSource.NoTexture);
+        if (v is null || v.Slot < 0 || v.Slot >= _slots.Count) return null;
         var slot = _slots[v.Slot];
-        var root = slot.Root >= 0 ? _vslots[slot.Root] : v;
-        bool Own(OgzVSlotFields f) => (v.Changed & f) != 0;
-        return new CubeFaceTexture(index, v.Slot, ImagePath(slot.Name),
-            Own(OgzVSlotFields.Scale) ? v.Scale : root.Scale,
-            Own(OgzVSlotFields.Rotation) ? v.Rotation : root.Rotation,
-            Own(OgzVSlotFields.Offset) ? v.OffsetX : root.OffsetX,
-            Own(OgzVSlotFields.Offset) ? v.OffsetY : root.OffsetY,
-            source);
+        return (v, slot.Root >= 0 ? _vslots[slot.Root] : v, slot, source);
     }
+
+    /// <summary>The virtual slot when it changed the field, else its slot's root.</summary>
+    private static VSlot Own(VSlot v, VSlot root, OgzVSlotFields field) => (v.Changed & field) != 0 ? v : root;
 
     // ---------------------------------------------------------------- commands
 
@@ -188,6 +233,20 @@ public sealed class CubeTextures : ICubeCommandSink
             case "texrotate":
             case "texoffset":
                 return Modify(c);
+            case "texscroll":
+            case "texcolor":
+            case "texalpha":
+            case "texrefract" when tesseract:
+                Modify(c);
+                return CubeCommandResult.Ignored;
+            case "setshader":
+                _params.Clear();
+                if (CubeWorldShaders.Find(_game, c.Arg(0)) is not null) _shader = c.Arg(0)!;
+                return CubeCommandResult.Ignored;
+            case "setshaderparam":
+            case "setuniformparam":
+                SetParam(c);
+                return CubeCommandResult.Ignored;
             case "mmodel" when !tesseract:
                 _mapModels.Add(c.Arg(0));
                 return CubeCommandResult.Run;
@@ -206,12 +265,15 @@ public sealed class CubeTextures : ICubeCommandSink
                 return CubeCommandResult.Run;
             // Tesseract's helper aliases (config/stdlib.cfg), taken as built in
             case "texsky" when tesseract:
+                DefaultShader();
                 _current = NewSlot("game/sky.png", 0, 0, 0, 0);
                 return CubeCommandResult.Run;
             case "texerror" when tesseract:
+                DefaultShader();
                 _current = NewSlot("game/notexture.png", 0, 0, 0, 0);
                 return CubeCommandResult.Run;
             case "texnorender" when tesseract:
+                DefaultShader();
                 _current = NewSlot("game/norender.png", 0, 0, 0, 0);
                 return CubeCommandResult.Run;
             case "texload" when tesseract:
@@ -234,6 +296,8 @@ public sealed class CubeTextures : ICubeCommandSink
                 _current = NewSlot(c.Arg(1), c.Int(2), c.Int(3), c.Int(4), c.Float(5));
             }
             else if (type == "decal" || Materials.Contains(type)) _current = -1;
+            else if (_current >= 0)
+                AddMap(_slots[_current], type switch { "n" => CubeMapKind.Normal, "g" => CubeMapKind.Glow, "s" => CubeMapKind.Spec, "z" => CubeMapKind.Depth, "a" => CubeMapKind.Alpha, "e" => CubeMapKind.EnvMap, _ => CubeMapKind.Unknown }, c);
             return CubeCommandResult.Run;
         }
 
@@ -245,7 +309,30 @@ public sealed class CubeTextures : ICubeCommandSink
         else if (_lastWasMaterial) material = true;
         else if (_slots.Count == 0) return CubeCommandResult.Run;
         if (tnum == 0 && !material) NewSlot(c.Arg(1), c.Int(2), c.Int(3), c.Int(4), c.Float(5));
+        else if (!material) AddMap(_slots[^1], tnum is > 0 and <= (int)CubeMapKind.EnvMap ? (CubeMapKind)tnum : CubeMapKind.Unknown, c);
         return CubeCommandResult.Run;
+    }
+
+    /// <summary>Another image of a slot; the game takes the first of a kind.</summary>
+    private static void AddMap(SlotRecord slot, CubeMapKind kind, CubeCommand c) => slot.Maps.TryAdd(kind, c.Arg(1));
+
+    /// <summary>Tesseract's helper aliases set the default shader first.</summary>
+    private void DefaultShader()
+    {
+        _params.Clear();
+        _shader = CubeWorldShaders.Default;
+    }
+
+    /// <summary>A shader parameter for the slots to come; a missing number is 0, or in Tesseract the one before it (the last is 0 there too).</summary>
+    private void SetParam(CubeCommand c)
+    {
+        if (c.Arg(0) is not { } name) return;
+        bool repeats = _game == CubeGame.Tesseract;
+        float x = c.Float(1);
+        float y = repeats && c.Arguments.Length <= 2 ? x : c.Float(2);
+        float z = repeats && c.Arguments.Length <= 3 ? y : c.Float(3);
+        _params.RemoveAll(p => p.Name == name);
+        _params.Add(new CubeShaderParam(name, new Vector4(x, y, z, c.Float(4))));
     }
 
     private CubeCommandResult Modify(CubeCommand c)
@@ -264,6 +351,19 @@ public sealed class CubeTextures : ICubeCommandSink
             case "texrotate":
                 root.Rotation = Math.Clamp(c.Int(0), 0, 7);
                 break;
+            case "texscroll":
+                root.Scroll = new Vector2(c.Float(0), c.Float(1));
+                break;
+            case "texcolor":
+                float most = _game == CubeGame.Tesseract ? 2 : 1;
+                root.Color = Vector3.Clamp(new Vector3(c.Float(0), c.Float(1), c.Float(2)), Vector3.Zero, new Vector3(most));
+                break;
+            case "texalpha":
+                (root.AlphaFront, root.AlphaBack) = (c.Float(0), c.Float(1));
+                break;
+            case "texrefract":
+                root.Refraction = c.Float(0);
+                break;
             default:
                 root.OffsetX = Math.Max(0, c.Int(0));
                 root.OffsetY = Math.Max(0, c.Int(1));
@@ -276,7 +376,7 @@ public sealed class CubeTextures : ICubeCommandSink
     private int NewSlot(string? name, int rotation, int offsetX, int offsetY, float scale)
     {
         int k = _slots.Count;
-        var slot = new SlotRecord(name);
+        var slot = new SlotRecord(name, _shader, [.. _params]);
         _slots.Add(slot);
         int offset = 0;
         for (int i = k - 1; i >= 0; i--)
@@ -309,6 +409,9 @@ public sealed class CubeTextures : ICubeCommandSink
         r.OffsetX = Math.Max(0, offsetX);
         r.OffsetY = Math.Max(0, offsetY);
         r.Scale = scale <= 0 ? 1 : scale;
+        r.Scroll = Vector2.Zero;
+        r.Color = Vector3.One;
+        (r.AlphaFront, r.AlphaBack, r.Refraction) = (OgzVSlot.DefaultAlphaFront, 0, 0);
         _lastWasMaterial = false;
         return k;
     }

@@ -114,7 +114,8 @@ public sealed class LevelConversionTests : IDisposable
         Assert.EndsWith("scale copyTextures", Names(Options("level_01.xff", "rfg")), StringComparison.Ordinal);
 
         var octa = Options("octa.ogz", "rfg");
-        Assert.Equal("scale detailLevel copyTextures namePrefix objects", Names(octa));
+        Assert.Equal("scale detailLevel copyTextures materialMaps namePrefix objects", Names(octa));
+        Assert.True((bool)Named(octa, "materialMaps")["default"]!);
         Assert.Equal(CubeConvertOptions.DefaultNamePrefix("octa.ogz"), Named(octa, "namePrefix")["default"]!.ToString());
         Assert.Equal(CubeConvertOptions.DefaultScale(CubeGame.Sauerbraten), (float)Named(octa, "scale")["default"]!);
         var assault = Options("assault.cgz", "rfg");
@@ -375,6 +376,27 @@ public sealed class LevelConversionTests : IDisposable
         var one = _bench.Run("convert", map, "--to", "rfg", "--out", _bench.File("one.rfg"));
         Assert.Equal(ExitCodes.BadCommandLine, one.ExitCode);
         Assert.False(File.Exists(_bench.File("one.rfg")));
+    }
+
+    [Fact]
+    public void Material_maps_become_atx_files_unless_the_option_is_off()
+    {
+        string install = Install(), map = _bench.Write("in/room.ogz", SauerbratenRoom());
+        _bench.Write("sauer/data/default_map_settings.cfg", "setshader bumpworld\ntexture 0 sky.tga\ntexture 0 a/stone01b.tga\ntexture n a/stone_n.tga\ntexture 0 a/floor.tga\ntexscroll 1 0\n"u8.ToArray());
+        _bench.Write("sauer/packages/a/stone_n.tga", CubeModelTestWriter.Image());
+        Convert(map, "rfg", "on", "--install", install);
+        var files = Files(_bench.File("on"));
+        Assert.Equal(Direct("on-direct", "room.rfg", CubeLevelConversion.ConvertOgz(File.ReadAllBytes(map), map, CubeDefaults("room.ogz"), [install])), files);
+        string prefix = CubeConvertOptions.DefaultNamePrefix("room.ogz");
+        Assert.Contains(prefix + "stone01b_fx.atx", files.Keys);
+        Assert.Contains(prefix + "stone_n.tga", files.Keys);
+        var checkedFiles = _bench.Run("check", _bench.File("on/" + prefix + "stone01b_fx.atx"), "--json", "--min-severity", "warning").Json;
+        Assert.Empty(checkedFiles["findings"]!.AsArray());
+
+        Convert(map, "rfg", "off", "--install", install, "--options", """{"materialMaps":false}""");
+        Assert.DoesNotContain(Files(_bench.File("off")).Keys, n => n.EndsWith(".atx", StringComparison.Ordinal) || n.Contains("stone_n", StringComparison.Ordinal));
+        // the older games' textures are images only
+        Assert.Contains("'materialMaps'", Refused(ExitCodes.BadCommandLine, _bench.Write("in/yard.cgz", LevelHandlerTests.Bytes("assault.cgz")), "rfg", "refused", "--options", """{"materialMaps":true}"""), StringComparison.Ordinal);
     }
 
     [Fact]

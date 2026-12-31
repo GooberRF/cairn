@@ -78,6 +78,8 @@ runs, and shows the Alpine Faction version a feature needs where it matters (for
 - [Animated textures (ATX)](#animated-textures-atx)
   - [Try the ATX samples](#try-the-atx-samples) · [Make a new animated texture](#make-a-new-animated-texture) ·
     [Change the timing of many frames](#change-the-timing-of-many-frames) ·
+    [Play frames in a random order](#play-frames-in-a-random-order) ·
+    [Set how the texture is drawn](#set-how-the-texture-is-drawn) ·
     [Convert an old animated VBM](#convert-an-old-animated-vbm) ·
     [Fix a frame whose image cannot be found](#fix-a-frame-whose-image-cannot-be-found) ·
     [Check a texture for seams and alpha](#check-a-texture-for-seams-and-alpha) ·
@@ -560,6 +562,9 @@ formatting are kept, and one undo history covers all three. The **Problems** pan
 - Build an animated texture from images on disk or in the game's packfiles.
 - Reorder frames and change the timing of one frame or many at once.
 - Turn an old animated `.vbm` into an `.atx` with its frames.
+- Play the frames in a random order, or start on a random one.
+- Make the texture scroll, glow in the dark, cut out holes, keep sharp pixels or carry a fine detail texture.
+- Give it bumps, pulsing lamps, shiny parts and depth with a map for each.
 - Preview it the way the game plays it, tiled to check seams, or as alpha only.
 - Edit the text directly, with completion, hover help and quick fixes.
 - Find and fix missing frames and other problems before the game does.
@@ -568,7 +573,11 @@ formatting are kept, and one undo history covers all three. The **Problems** pan
 
 1. Open `samples/atx/hazard_strip.atx` (**File › Open…**). The preview plays the strip; the frames list shows its
    eight frames.
-2. Open `samples/atx/broken_example.atx`. The Problems panel lists what is wrong with it and how to fix each one.
+2. Open `samples/atx/hazard_flicker.atx` and press **Space**. Its frames come in a random order while the texture
+   scrolls; turn **Light** down to see its self-illumination, and press **Start over** for another first frame.
+3. Open `samples/atx/lamp_panel.atx` and drag on the picture: the light moves over the bumps and the shiny tiles. Press
+   **Space** to see the lamps pulse, and turn **Light** down to see them glow in the dark.
+4. Open `samples/atx/broken_example.atx`. The Problems panel lists what is wrong with it and how to fix each one.
 
 ### Make a new animated texture
 
@@ -596,6 +605,57 @@ To use it in a level or on a mesh, see
 
 For one frame, right-click it › **Edit frame time…**.
 
+### Play frames in a random order
+
+These are in Alpine Faction 1.6.0 and later.
+
+- **Mode › Random** shows a frame picked at random each time, never the same one twice in a row. Use it for flicker,
+  static or sparks.
+- **First frame › Pick at random** picks the frame the texture starts on. With **Mode › Static** the texture keeps that
+  frame, so a sign or a stain can look different each time the level loads. It does nothing with **Play Once**.
+
+### Set how the texture is drawn
+
+Open **Rendering** or **Detail texture** under the other settings in the form. Only what you change is written to the
+file, and the reset button beside a setting puts it back to its default. Hover a setting for what it does.
+
+| To | Set (**Rendering**, Alpine Faction 1.6.0 and later) |
+|---|---|
+| Make a texture flow, such as a conveyor belt or a waterfall | **Scroll left** and **Scroll up**, in tiles per second; a negative number goes the other way |
+| Stop the opposite edge from bleeding in at a seam, as on a skybox | **Wrap across** and **Wrap down**: **Clamp** |
+| Hide the seams of a texture that does not tile | **Wrap across** and **Wrap down**: **Mirror** |
+| Keep a screen or a lamp visible in the dark | **Self-illum.**: 1 is full brightness everywhere. It lights nothing around it |
+| Cut hard-edged holes, as in a grate | **Alpha cutoff**, such as 0.5, on frames with an alpha channel or an alpha mask |
+| Keep pixel art sharp up close | **Filter**: **Nearest** |
+| Colour or darken the texture without a second image | **Tint**: six hexadecimal digits, two each for red, green and blue |
+
+**Detail texture** (Alpine Faction 1.5.0 and later) lays a small greyscale image finely over the texture when it is seen up
+close. Pick the image, then set **Scale** (how often it repeats across the texture) and **Strength**. Clear **Enabled**
+to have no detail at all, not even the one the game would add by itself. Put the image in the packfile too.
+
+### Add bumps, glow, highlights or depth
+
+Each of these takes one more image, a *map*, laid over every frame (Alpine Faction 1.6.0 and later, Direct3D 11
+renderer). One still frame is enough. Open the group in the settings form, pick the image under **Texture**, then set the rest.
+
+| Group | The map | Then set |
+|---|---|---|
+| **Normal map**: bumps that light brings out | A tangent-space normal map with green up (OpenGL) | **Strength**; 0 is flat |
+| **Glow map**: parts that show in the dark | Black where nothing glows | **Strength**, **Colour**; for a pulse, **Pulse speed** and the **Pulse colour** it goes to and back from |
+| **Specular highlights**: shine under lights | White where it shines. Leave it empty to have the whole surface shine | **Strength** (start from 0.3 to 0.7), **Gloss** (higher is smaller and sharper) |
+| **Height map**: a carved look | White is the surface, black the deepest | **Depth**; above 0.1, layers can show |
+
+- For even highlights without a map, tick **The file has a [specular] section**. Clearing it removes the section with
+  everything in it.
+- Clear **Enabled** to turn a map off and keep its settings. For **Normal map** this also turns off the bumps the game
+  would add by itself.
+- Give a map a name that no `.atx` has, such as `wall_n.tga` beside `wall.atx`, and put it in the packfile too.
+- Liquids, decals, terrain and see-through brushes show only some of them. **Help › Animated textures › ATX format
+  reference** lists where each one shows.
+
+To judge the result, drag on the preview to move the light (see
+[Check a texture for seams and alpha](#check-a-texture-for-seams-and-alpha)), then look at it in the game.
+
 ### Convert an old animated VBM
 
 1. Choose **File › Import › Import VBM…** (**Ctrl+Shift+I**) for a `.vbm` on disk, or **File › Import › Import VBM
@@ -613,8 +673,19 @@ folder or a search folder, or select the frame and choose **Frames › Locate Fi
 
 ### Check a texture for seams and alpha
 
-The preview's options show the texture tiled 3×3 to reveal seams, the alpha channel alone to check the mask, and a
-simulation of the game's texture format to show roughly what it does to the colours. **Space** plays and pauses.
+**Space** plays and pauses. The buttons above the preview change what it shows:
+
+- **Tile**: a face three tiles across and down, with the file's wrapping and scroll, to reveal seams. A dashed outline
+  marks the texture itself. It is on by itself when the file sets a wrap or scroll key.
+- **Alpha**: the alpha channel alone, to check the mask.
+- **Format**: a simulation of the game's texture format, to show roughly what it does to the colours.
+- **Detail**: the detail texture, when the file has one.
+
+**Light**, below the picture, darkens the surface as a dark place in a level does. **Start over** begins again as when a
+level loads.
+
+With bumps or highlights the picture is lit by a lamp in front of it. Drag on the picture to move the lamp, with the
+right mouse button when the picture is larger than the pane; **Reset light** puts it back.
 
 ### Good to know (animated textures)
 
@@ -635,6 +706,10 @@ simulation of the game's texture format to show roughly what it does to the colo
 ### Limitations (animated textures)
 
 - The format simulation approximates the game's texture conversion; the game is the final check.
+- The preview always enlarges with sharp pixels, so **Filter** makes no difference in it. It shows the detail texture at
+  full strength, as up close; in the game it fades with distance.
+- The preview does not draw the height map: its depth only shows at an angle. One white lamp stands in for the lights of
+  a level, so bumps and highlights look different in the game.
 - Cairn does not paint or edit frame images; edit them in an image editor.
 
 ## Animations and meshes (RFA, V3C, V3M)
@@ -2696,7 +2771,13 @@ The **Cube engine** section:
   sample maps the median Sauerbraten map makes about 19,000 brushes at 1 and about 2,800 at 16. A `.cgz` map always
   converts whole.
 - **Copy the textures beside the group file** (on at first): each texture the map uses is decoded from the game's image
-  and written beside the `.rfg` as the `.tga` its faces name. Off writes the names only.
+  and written beside the `.rfg` as the `.tga` its faces name, without an alpha channel unless it is seen through (below).
+  Off writes the names only.
+- **Material maps and scrolling** (`.ogz` only, on at first): each texture that has more than an image gets an `.atx`
+  beside the `.rfg`, named after the image with `_fx`, and its faces name that instead. It holds the normal, specular,
+  height and glow maps its shader uses, the glow's colour and pulse, the scrolling, and the colour the texture is
+  multiplied by. Alpine Faction 1.6.0 and later shows them. The map images are written as `.tga` too. Needs the textures
+  copied. Off names the images only, as for a `.cgz`.
 - **Name prefix** (at first the map's first four letters or digits and `_`, e.g. `anot_` for `another_way.ogz`): put
   before the name of every texture, skin and mesh the conversion writes, and every reference to them, so they do not
   clash with another installed map's files of the same name (the game finds files by name in all packfiles). Stock Red
@@ -2719,6 +2800,11 @@ The **Cube engine** section:
   is cut in two where a side could gather more corners than RED keeps in one face (16). The group file is centred on
   the middle of the map's geometry, because RED's build also leaves holes more than 1,024 m from the origin; the
   report names the map point at the origin.
+- **See-through cubes** of an `.ogz` (its alpha material: glass, grilles, waterfalls) become detail brushes named
+  `see-through 1`, `see-through 2`, ... (deformed ones are among the other detail brushes). They are not part of the solid
+  world, so the walls behind them exist. Their faces name a copy of the texture with `_a` added, whose alpha channel is
+  how opaque the game draws it. Keep these brushes detail: RED draws a see-through texture on any other brush opaque.
+  Cubes the game draws at opacity 0 get `sld_invisible01.tga`, and still block the player.
 - In a **`.cgz`** corner cubes are cut on their diagonal and join the open space beside them, so an air brush can have
   up to eight sides and a straight diagonal wall is usually one long face. Sloped floors and ceilings are carved to
   their lowest and highest point and filled back to the slope with solid brushes, one for each flat patch (a ramp is
@@ -2773,24 +2859,32 @@ the map point at the group file's origin, with the formula from map to Red Facti
 engines have no author field; the title usually says "by ..."); sunlight (colour as RGB 0-255, yaw and pitch, and the
 direction to the sun in Red Faction's axes); ambient and sky light; fog (distance in units and metres, colour); the
 sky; water (a `.cgz`'s water level in cubes and metres, colours); every other map variable as the map stores it; the
-entities by kind; and the brushes and objects the conversion made. Items the map does not set are listed as "not set"
-with the game's default; what a format does not store says so. A later conversion to the same group file replaces
-Cairn's own file; any other file of that name is left alone and the text takes a numbered name (`_info_2.txt`).
+entities by kind; the see-through geometry and the material maps and scrolling carried, how closely, and what of them was
+left out; and the brushes and objects the conversion made. Items the map does not set are listed as "not set" with the
+game's default; what a format does not store says so. A later conversion to the same group file replaces Cairn's own
+file; any other file of that name is left alone and the text takes a numbered name (`_info_2.txt`).
 
-**What is not converted**, and is listed in the report: water, lava, glass, clip and the other materials (the cubes
-keep their shape; add liquid regions in the editor); AssaultCube's clip boxes, tag clips and ladders; the water level
-of a `.cgz`; map sounds, teleport sounds and particle effects; monsters, capture bases and single-player triggers;
-skeletal models (`.iqm`, `.md5`, `.smd`) and models the install does not have; the sky box (set the level's sky in the
-editor). Lightmaps are not read: the editor lights the level when you build it.
+**What is not converted**, and is listed in the report: water, lava, the glass material (panes the game draws in empty
+cubes; see-through cubes are carried, above), clip and the other materials (the cubes keep their shape; add liquid
+regions in the editor); how opaque a see-through face is from behind, and Tesseract's refraction;
+AssaultCube's clip boxes, tag clips and ladders; the water level of a `.cgz`; map sounds, teleport sounds and particle
+effects; monsters, capture bases and single-player triggers; skeletal models (`.iqm`, `.md5`,
+`.smd`) and models the install does not have; the sky box (set the level's sky in the editor); the textures' environment reflections and second images (decals and pulses between two images). Lightmaps are
+not read: the editor lights the level when you build it.
+
+**Checking the shine and relief.** The games shade differently, so the strength and gloss of a shine and the depth of a
+relief are close, not equal. If a wall is too shiny or too deep, open its `.atx` in Cairn and lower **strength** under
+`[specular]` or **scale** under `[height]`; highlights on lit walls need the normal map to stay.
 
 **The brush count.** Above 5,000 brushes (a provisional figure) the report warns, and for an `.ogz` names the
 smallest-cube value that would bring the map under it. Convert again with a higher **Smallest cube kept** to get fewer
 brushes. A map that would make more than 250,000 brushes is refused; for an `.ogz` the report names the value to use.
 
 **Files of the same name.** A texture or mesh is never written over a file of the same name with other content beside
-the group file: the new one takes a numbered name (`wall_2.tga`, `box_2.v3m`) and the group file and meshes name it
-so; a file with the same content is used as it is. The report's lines name the files as planned; the list of written
-files shows the names actually used.
+the group file: the new one takes a numbered name (`wall_2.tga`, `box_2.v3m`) and the group file, meshes and `.atx` files
+name it so; a file with the same content is used as it is. With **Material maps and scrolling**, an image also takes a
+numbered name when the folder has an `.atx` of its name, since the game would use that instead. The report's lines name
+the files as planned; the list of written files shows the names actually used.
 
 **Good practice.** Convert each map into its own folder, so its textures and meshes stay together, and keep a name
 prefix on when the map goes into a packfile, so its textures cannot clash with another map's. Start a large
@@ -2838,7 +2932,8 @@ report says so.
   (a teleport's too), particles, skeletal models and the sky box are not converted; map models do not move or animate
   (teleporter models turn, without the game's bob). A teleporter trigger's height assumes the player's middle is about
   1 m above the feet. The default scales of Tesseract, AssaultCube and Cube are derived from the player's size, the
-  jump pad strength is an estimate, and the 5,000-brush warning is provisional.
+  jump pad strength is an estimate, and the 5,000-brush warning is provisional. Shine and relief are approximate, and map
+  models keep their skin only (no material maps).
 
 ## Command line (cairn-cli)
 
@@ -2913,7 +3008,7 @@ error    ATX005  atx/broken_example.atx (line 16, column 10): "888_rgba" is not 
          Valid formats are: 565, 565_rgb, 4444, 4444_argb, …
          Fix ATX005@atx/broken_example.atx:16:10/0: Replace with "888_rgb"
 …
-33 checked: errors 8, warnings 24, info 4.
+34 checked: errors 9, warnings 14, info 4.
 Not checked (no rules for them): 3 .md.
 Note: Clips: RFA002, RFA010, RFA023 did not run. No character mesh with 15 bones was found in the search folders, …
 ```
@@ -2996,7 +3091,7 @@ Converted hazard_strip_00.tga
   Wrote …/dds/hazard_strip_00.dds (2872 bytes)
 …
 Skipped hazard_strip.atx: It converts to nothing in this build.
-10 converted, 4 skipped, 0 failed: 10 files, 26672 bytes.
+10 converted, 5 skipped, 0 failed: 10 files, 26672 bytes.
 ```
 
 (In Bash, quote the pattern: `'*'`.) If one file fails, nothing is written; `--keep-going` writes the others.
@@ -3055,7 +3150,7 @@ Error: The new text adds 2 errors. Nothing was written. Correct it, or add --all
 
 - `--text-file <file>` gives the whole new text instead, from a UTF-8 file. It also makes a new `.tbl` or `.atx`.
 - `schema weapons` shows the sections and fields the game reads in `weapons.tbl`; `schema weapons --filter $Damage:`
-  one field.
+  one field. `schema atx` shows the sections and keys of an `.atx`, with ranges, defaults and the Alpine Faction version.
 - The file keeps its encoding and line endings.
 - Keep the table's real file name. The checks go by it, so in a copy called `weapons_new.tbl` the fields are not checked,
   and only a note says so.
@@ -3070,13 +3165,13 @@ A file inside a packfile is not changed in place: `extract` it, change the copy,
 effects. Name a repair by its id, or all of a rule by its code.
 
 ```
-> cairn-cli fix broken_example.atx --if-hash 6048a299… --fix ATX005@broken_example.atx:16:10/0
+> cairn-cli fix broken_example.atx --if-hash 60554700… --fix ATX005@broken_example.atx:16:10/0
 Changed …/broken_example.atx (1158 bytes).
 The original is in …/2-broken_example.atx
 Fixed ATX005@broken_example.atx:16:10/0: Replace with "888_rgb"
 …
-Findings before: errors 4, warnings 8, info 2; after: errors 3, warnings 8, info 2.
-SHA-256 23347371…
+Findings before: errors 5, warnings 7, info 2; after: errors 4, warnings 7, info 2.
+SHA-256 97fc8215…
 ```
 
 `--codes ATX006,ATX021` repairs every finding of those rules. A finding with several repairs needs `--fix` with the one

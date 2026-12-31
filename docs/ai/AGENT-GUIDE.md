@@ -33,6 +33,7 @@ cairn-cli help convert         one command's arguments (help --json: everything 
 | which copy the game uses | `resolve <name> [--mod <name>]` |
 | the text of a `.tbl` or `.atx` | `read <file> [--start n --count n]` |
 | the fields of a table | `schema weapons [--filter $Damage:]` |
+| the keys of an `.atx`, its normal, glow, specular and height maps included | `schema atx [--filter render]` |
 | what a file converts to, with options and defaults | `conversions <file>` |
 
 For a file inside a packfile add `--entry <name>`.
@@ -54,17 +55,17 @@ Repair what `check` offers to repair:
 
 ```
 > cairn-cli check broken_example.atx --codes ATX005 --json
-{"path":"…/broken_example.atx","format":"atx","sha256":"6048a299…","files":1,"counts":{"error":1,"warning":0,"info":0},"total":1,
+{"path":"…/broken_example.atx","format":"atx","sha256":"60554700…","files":1,"counts":{"error":1,"warning":0,"info":0},"total":1,
  "findings":[{"id":"ATX005@broken_example.atx:16:10","code":"ATX005","severity":"error",…,
  "fixes":[{"id":"ATX005@broken_example.atx:16:10/0","title":"Replace with \"888_rgb\""}]}]}
 
-> cairn-cli fix broken_example.atx --fix ATX005@broken_example.atx:16:10/0 --if-hash 6048a299…
+> cairn-cli fix broken_example.atx --fix ATX005@broken_example.atx:16:10/0 --if-hash 60554700…
 Changed …/broken_example.atx (1158 bytes).
 The original is in …/2-broken_example.atx
 Fixed ATX005@broken_example.atx:16:10/0: Replace with "888_rgb"
 …
-Findings before: errors 4, warnings 8, info 2; after: errors 3, warnings 8, info 2.
-SHA-256 23347371…
+Findings before: errors 5, warnings 7, info 2; after: errors 4, warnings 7, info 2.
+SHA-256 97fc8215…
 ```
 
 Change text yourself:

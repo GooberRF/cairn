@@ -61,20 +61,30 @@ internal sealed class OgzTestWriter
     /// <summary>A run of unchanged virtual slots.</summary>
     public OgzTestWriter DefaultVSlots(int count) { I32(_vslots, -count); _numVSlots += count; return this; }
 
-    /// <summary>A changed virtual slot; every field's payload is written for the bits set (unused ones as zeros).</summary>
-    public OgzTestWriter VSlot(int changed, int prev, float scale = 1, int rotation = 0, int offsetX = 0, int offsetY = 0)
+    /// <summary>A changed virtual slot; every field's payload is written for the bits set (unused ones as zeros, without parameters one named specscale).</summary>
+    public OgzTestWriter VSlot(int changed, int prev, float scale = 1, int rotation = 0, int offsetX = 0, int offsetY = 0, Vector2 scroll = default, Vector3 color = default, (string Name, Vector4 Value)[]? parameters = null,
+        float alphaFront = 0, float alphaBack = 0, float refraction = 0)
     {
         I32(_vslots, changed);
         I32(_vslots, prev);
-        if ((changed & 1) != 0) { U16(_vslots, 1); Str16(_vslots, "specscale"); for (int i = 0; i < 4; i++) F32(_vslots, 1); }
+        if ((changed & 1) != 0)
+        {
+            parameters ??= [("specscale", Vector4.One)];
+            U16(_vslots, parameters.Length);
+            foreach (var (name, value) in parameters)
+            {
+                Str16(_vslots, name);
+                for (int i = 0; i < 4; i++) F32(_vslots, value[i]);
+            }
+        }
         if ((changed & 2) != 0) F32(_vslots, scale);
         if ((changed & 4) != 0) I32(_vslots, rotation);
         if ((changed & 8) != 0) { I32(_vslots, offsetX); I32(_vslots, offsetY); }
-        if ((changed & 16) != 0) _vslots.Write(new byte[8]);
+        if ((changed & 16) != 0) { F32(_vslots, scroll.X); F32(_vslots, scroll.Y); }
         if ((changed & 32) != 0) I32(_vslots, 0);
-        if ((changed & 64) != 0) _vslots.Write(new byte[8]);
-        if ((changed & 128) != 0) _vslots.Write(new byte[12]);
-        if (Tesseract && (changed & 512) != 0) _vslots.Write(new byte[16]);
+        if ((changed & 64) != 0) { F32(_vslots, alphaFront); F32(_vslots, alphaBack); }
+        if ((changed & 128) != 0) for (int i = 0; i < 3; i++) F32(_vslots, color[i]);
+        if (Tesseract && (changed & 512) != 0) { F32(_vslots, refraction); _vslots.Write(new byte[12]); }
         if (Tesseract && (changed & 1024) != 0) I32(_vslots, 0);
         _numVSlots++;
         return this;

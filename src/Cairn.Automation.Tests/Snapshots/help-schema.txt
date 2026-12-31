@@ -1,13 +1,14 @@
 Usage: cairn-cli schema [<table>] [options]
 
-Shows what a game table holds: its sections, and their fields with types and order. Use it before
-editing a table instead of guessing a field. Without a table, lists the tables it knows.
+Shows what a game table, or an animated texture (.atx), holds: its sections, and their fields with
+types and order. Use it before editing one instead of guessing a field. Without a table, lists what
+it knows.
 
 This command only reads.
 
 Arguments:
-  <table>                   The table's file name, such as weapons.tbl; all tables are listed when
-                            left out.
+  <table>                   The table's file name, such as weapons.tbl, or atx for animated
+                            textures; everything it knows is listed when left out.
 
 Options:
   --filter <pattern>        Only fields whose name or section matches, and the fields under them;

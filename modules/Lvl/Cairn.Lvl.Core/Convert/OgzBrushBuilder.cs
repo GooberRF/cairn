@@ -37,8 +37,15 @@ internal sealed class OgzBrushPlan
     /// <summary>Concave leaves per detail brush, each group in one 64-unit cell, at most 2,000 triangles.</summary>
     public List<List<int>> DetailGroups { get; } = [];
     public int DetailTriangles;
+    /// <summary>
+    /// The solid cubes with the alpha material, joined, each written as a closed detail brush inside the air carved for
+    /// it. A side of <see cref="OgzBrushBuilder.Sky"/> or less is never shown.
+    /// </summary>
+    public List<AirBox> SeeThroughBoxes { get; } = [];
+    /// <summary>The cubes with the alpha material (solid or deformed).</summary>
+    public int SeeThroughCubes;
 
-    public int BrushCount => Boxes.Count + Pieces.Count + DetailGroups.Count;
+    public int BrushCount => Boxes.Count + Pieces.Count + DetailGroups.Count + SeeThroughBoxes.Count;
 }
 
 /// <summary>
@@ -51,7 +58,9 @@ internal sealed class OgzBrushPlan
 /// (the boolean) so sees only axis-aligned boxes on exact lattice points: solid pieces in it left holes, where a sloped
 /// plane cut the faces around it in single precision and where a piece's face lay flush on the carved wall. Air boxes
 /// are cut where a side could collect more than 16 corners (<see cref="LimitCorners"/>). A detail brush's face the game
-/// never draws (covered by the cube beside it) is textured invisible. Everything is sorted, so the output is the same
+/// never draws (covered by the cube beside it) is textured invisible. A solid cube with the alpha material (glass) is
+/// air to the carving, since the game draws the walls against it, and becomes a closed detail brush of its own, joined
+/// with its like into boxes: Red Faction blends detail brushes only. Everything is sorted, so the output is the same
 /// run to run.
 /// </summary>
 internal sealed class OgzBrushBuilder
@@ -62,6 +71,9 @@ internal sealed class OgzBrushBuilder
     /// <summary>Texture index 0 is the sky; the world's edge counts as sky.</summary>
     public const int Sky = 0;
 
+    /// <summary>A see-through box's side that another see-through cube covers: invisible, and equal to no texture.</summary>
+    public const int Covered = int.MaxValue;
+
     /// <summary>The game's default geometry texture, for sides that show nothing.</summary>
     public const int DefaultTexture = 1;
 
@@ -71,8 +83,9 @@ internal sealed class OgzBrushBuilder
     /// <summary>The most triangles a detail brush gets.</summary>
     public const int DetailTriangles = 2000;
 
-    private const byte ClsEmpty = 0, ClsSolid = 1, ClsConvex = 2, ClsConcave = 3;
-    private const ushort MatAlpha = 0x400;
+    // ClsSeeThrough: a solid cube with the alpha material
+    private const byte ClsEmpty = 0, ClsSolid = 1, ClsConvex = 2, ClsConcave = 3, ClsSeeThrough = 4;
+    private const ushort MatAlpha = OgzLeaf.AlphaMaterial;
 
     // faces: corner bits per corner (x, y, z), wound outward in the raw axes
     private static readonly (int X, int Y, int Z)[][] FaceCorners =
@@ -358,15 +371,18 @@ internal sealed class OgzBrushBuilder
     /// solid, else empty. A solid leaf's side takes the texture its small cubes show on that side of it: of the faces
     /// lying on that side (the inner ones are never drawn), the visible ones (open across in the map) by area, else all
     /// of them by area, else (no small cube reaches that side) every face of that direction by area; equal areas go to
-    /// the lower texture index.
+    /// the lower texture index. The leaf has the alpha material when more than half of what is solid has it, and takes
+    /// its textures from the small cubes that are like it in that.
     /// </summary>
     private int Collapse(OgzOctree tree, int src, int x, int y, int z, int size)
     {
-        Int128 solid6 = 0;
-        // per side: every face of the direction, the faces on the side, the visible faces on the side
-        var weights = new Dictionary<ushort, long>[3, 6];
-        for (int k = 0; k < 3; k++)
-            for (int o = 0; o < 6; o++) weights[k, o] = [];
+        // without and with the alpha material
+        var solid6 = new Int128[2];
+        // of those, per side: every face of the direction, the faces on the side, the visible faces on the side
+        var weights = new Dictionary<ushort, long>[2, 3, 6];
+        for (int a = 0; a < 2; a++)
+            for (int k = 0; k < 3; k++)
+                for (int o = 0; o < 6; o++) weights[a, k, o] = [];
         int[] origin = [x, y, z];
         var stack = new Stack<(int Node, int X, int Y, int Z, int Size)>();
         stack.Push((src, x, y, z, size));
@@ -388,31 +404,34 @@ internal sealed class OgzBrushBuilder
             if (e[0] == 0 && e[1] == 0 && e[2] == 0 && e[3] == 0) continue;
             long s3 = (long)s * s * s;
             bool solid = e.SequenceEqual(SolidEdges);
-            if (solid) solid6 += (Int128)6 * 512 * s3;
-            else solid6 += (Int128)ShapeOf(e).Volume6 * s3;
+            int alpha = (tree.Materials[leaf] & MatAlpha) != 0 ? 1 : 0;
+            if (solid) solid6[alpha] += (Int128)6 * 512 * s3;
+            else solid6[alpha] += (Int128)ShapeOf(e).Volume6 * s3;
             int[] at = [cx, cy, cz];
             for (int o = 0; o < 6; o++)
             {
                 ushort t = tree.TextureIndices[6 * leaf + o];
                 long area = (long)s * s;
-                Add(weights[0, o], t, area);
+                Add(weights[alpha, 0, o], t, area);
                 int dim = o >> 1;
                 bool onSide = (o & 1) == 0 ? at[dim] == origin[dim] : at[dim] + s == origin[dim] + size;
                 // a deformed cube's face counts when it lies flat on the side
                 if (!onSide || !solid && !FlatOnSide(e, o)) continue;
-                Add(weights[1, o], t, area);
-                if (OpenAcross(tree, cx, cy, cz, s, o)) Add(weights[2, o], t, area);
+                Add(weights[alpha, 1, o], t, area);
+                if (OpenAcross(tree, cx, cy, cz, s, o, alpha == 0)) Add(weights[alpha, 2, o], t, area);
             }
         }
         int result = NewLeaf(x, y, z, size);
         _mat[result] = 0;
         var full6 = (Int128)6 * 512 * size * size * size;
-        if (2 * solid6 >= full6)
+        if (2 * (solid6[0] + solid6[1]) >= full6)
         {
+            int a = solid6[1] > solid6[0] ? 1 : 0;
+            if (a == 1) _mat[result] = MatAlpha;
             SolidEdges.CopyTo(_edges.AsSpan(12 * result, 12));
             for (int o = 0; o < 6; o++)
             {
-                var pick = weights[2, o].Count > 0 ? weights[2, o] : weights[1, o].Count > 0 ? weights[1, o] : weights[0, o];
+                var pick = weights[a, 2, o].Count > 0 ? weights[a, 2, o] : weights[a, 1, o].Count > 0 ? weights[a, 1, o] : weights[a, 0, o];
                 ushort best = DefaultTexture;
                 long weight = -1;
                 foreach (var (t, w) in pick)
@@ -439,9 +458,10 @@ internal sealed class OgzBrushBuilder
 
     /// <summary>
     /// Whether the source map is open across side <paramref name="orient"/> of the cube at (x, y, z, size): some cube
-    /// touching it there is not solid (outside the world counts as solid).
+    /// touching it there is not solid (outside the world counts as solid), or, with <paramref name="throughAlpha"/>, has
+    /// the alpha material (an ordinary cube is seen through it, another see-through one is not drawn against it).
     /// </summary>
-    private bool OpenAcross(OgzOctree tree, int x, int y, int z, int size, int orient)
+    private bool OpenAcross(OgzOctree tree, int x, int y, int z, int size, int orient, bool throughAlpha)
     {
         int[] p = [x, y, z];
         int dim = orient >> 1;
@@ -452,22 +472,25 @@ internal sealed class OgzBrushBuilder
         {
             slot += ((p[0] & s) != 0 ? 1 : 0) | ((p[1] & s) != 0 ? 2 : 0) | ((p[2] & s) != 0 ? 4 : 0);
             int node = tree.Nodes[slot];
-            if (node < 0) return !tree.EdgeBytes.AsSpan(12 * ~node, 12).SequenceEqual(SolidEdges);
-            if (s <= size) return OpenFacing(tree, node, orient ^ 1);
+            if (node < 0) return IsOpen(tree, ~node, throughAlpha);
+            if (s <= size) return OpenFacing(tree, node, orient ^ 1, throughAlpha);
             s >>= 1;
             slot = node;
         }
     }
 
-    /// <summary>Whether a node's cubes on its side <paramref name="orient"/> leave anything open (not solid).</summary>
-    private static bool OpenFacing(OgzOctree tree, int first, int orient)
+    private static bool IsOpen(OgzOctree tree, int leaf, bool throughAlpha) =>
+        !tree.EdgeBytes.AsSpan(12 * leaf, 12).SequenceEqual(SolidEdges) || throughAlpha && (tree.Materials[leaf] & MatAlpha) != 0;
+
+    /// <summary>Whether a node's cubes on its side <paramref name="orient"/> leave anything open (see <see cref="OpenAcross"/>).</summary>
+    private static bool OpenFacing(OgzOctree tree, int first, int orient, bool throughAlpha)
     {
         int dim = orient >> 1, coord = orient & 1;
         for (int i = 0; i < 8; i++)
         {
             if (((i >> dim) & 1) != coord) continue;
             int node = tree.Nodes[first + i];
-            if (node < 0 ? !tree.EdgeBytes.AsSpan(12 * ~node, 12).SequenceEqual(SolidEdges) : OpenFacing(tree, node, orient)) return true;
+            if (node < 0 ? IsOpen(tree, ~node, throughAlpha) : OpenFacing(tree, node, orient, throughAlpha)) return true;
         }
         return false;
     }
@@ -477,6 +500,9 @@ internal sealed class OgzBrushBuilder
     private bool IsEmpty(int leaf) => _edges[12 * leaf] == 0 && _edges[12 * leaf + 1] == 0 && _edges[12 * leaf + 2] == 0 && _edges[12 * leaf + 3] == 0;
 
     private uint Faces(int leaf, int dim) => BitConverter.ToUInt32(_edges, 12 * leaf + 4 * dim);
+
+    /// <summary>Whether a leaf has the alpha material (the game then blends its faces over what is behind them).</summary>
+    private bool IsAlpha(int leaf) => (_mat[leaf] & MatAlpha) != 0;
 
     private bool IsSolidEdges(int leaf) => Faces(leaf, 0) == 0x80808080u && Faces(leaf, 1) == 0x80808080u && Faces(leaf, 2) == 0x80808080u;
 
@@ -741,12 +767,13 @@ internal sealed class OgzBrushBuilder
         for (int leaf = 0; leaf < _leafCount; leaf++)
         {
             if ((leaf & 0xFFFF) == 0) _ct.ThrowIfCancellationRequested();
-            byte cls = IsEmpty(leaf) ? ClsEmpty : IsSolidEdges(leaf) ? ClsSolid : ShapeOf(leaf).Convex ? ClsConvex : ClsConcave;
+            byte cls = IsEmpty(leaf) ? ClsEmpty : IsSolidEdges(leaf) ? IsAlpha(leaf) ? ClsSeeThrough : ClsSolid : ShapeOf(leaf).Convex ? ClsConvex : ClsConcave;
             _cls[leaf] = cls;
+            if (cls != ClsEmpty && IsAlpha(leaf)) plan.SeeThroughCubes++;
             switch (cls)
             {
                 case ClsEmpty: plan.Empty++; break;
-                case ClsSolid: plan.Solid++; break;
+                case ClsSolid or ClsSeeThrough: plan.Solid++; break;
                 case ClsConvex: plan.Convex++; break;
                 default: plan.Concave++; break;
             }
@@ -754,6 +781,7 @@ internal sealed class OgzBrushBuilder
         AirBoxes(plan);
         ConvexPieces(plan);
         DetailGroups(plan);
+        SeeThroughBoxes(plan);
         HiddenFaces(plan);
         // the detail brushes' corners also land in the air boxes' edges in RED's t-joint pass
         var detailCorners = new HashSet<CubeLatticePoint>();
@@ -768,6 +796,8 @@ internal sealed class OgzBrushBuilder
                     foreach (var q in poly.Points)
                         detailCorners.Add(new CubeLatticePoint(8L * _lx[leaf] + q.X * s, 8L * _ly[leaf] + q.Y * s, 8L * _lz[leaf] + q.Z * s));
             }
+        foreach (var box in plan.SeeThroughBoxes)
+            for (int o = 0; o < 6; o++) detailCorners.UnionWith(BoxCorners(box, o));
         plan.CornerCuts = LimitCorners(plan.Boxes, detailCorners, _worldSize, _ct);
         return plan;
     }
@@ -813,6 +843,7 @@ internal sealed class OgzBrushBuilder
                 foreach (var poly in ShapeOf(leaf).Polys)
                     if ((_hidden[leaf] >> poly.Orient & 1) != 0) plan.HiddenFaces += ConvexParts(poly.Points).Count();
             }
+        plan.HiddenFaces += plan.SeeThroughBoxes.Sum(b => b.Side.Count(IsHiddenSide));
     }
 
     /// <summary>The leaf at position <paramref name="k"/> of a convex piece's run.</summary>
@@ -1186,6 +1217,7 @@ internal sealed class OgzBrushBuilder
             cand.Sort((p, q) =>
             {
                 int c = p.Size.CompareTo(q.Size);
+                if (c == 0) c = IsAlpha(p.Leaf).CompareTo(IsAlpha(q.Leaf));
                 if (c == 0) c = CompareEdges(p.Leaf, q.Leaf);
                 if (c == 0) c = p.Origin(a).CompareTo(q.Origin(a));
                 if (c == 0) c = p.Origin(b).CompareTo(q.Origin(b));
@@ -1196,7 +1228,7 @@ internal sealed class OgzBrushBuilder
             OgzBrushPlan.ConvexPiece? prev = null;
             foreach (var p in cand)
             {
-                if (prev is not null && prev.Size == p.Size && CompareEdges(prev.Leaf, p.Leaf) == 0 && prev.Origin(a) == p.Origin(a) && prev.Origin(b) == p.Origin(b)
+                if (prev is not null && prev.Size == p.Size && IsAlpha(prev.Leaf) == IsAlpha(p.Leaf) && CompareEdges(prev.Leaf, p.Leaf) == 0 && prev.Origin(a) == p.Origin(a) && prev.Origin(b) == p.Origin(b)
                     && prev.Origin(d) + prev.Size * prev.Count == p.Origin(d))
                 {
                     bool ok = true;
@@ -1225,11 +1257,11 @@ internal sealed class OgzBrushBuilder
 
     private void DetailGroups(OgzBrushPlan plan)
     {
-        var cells = new SortedDictionary<(int, int, int), List<int>>();
+        var cells = new SortedDictionary<(int, int, int, bool), List<int>>();
         for (int leaf = 0; leaf < _leafCount; leaf++)
         {
             if (_cls[leaf] != ClsConcave) continue;
-            var key = (_lx[leaf] / DetailCell, _ly[leaf] / DetailCell, _lz[leaf] / DetailCell);
+            var key = (_lx[leaf] / DetailCell, _ly[leaf] / DetailCell, _lz[leaf] / DetailCell, IsAlpha(leaf));
             if (!cells.TryGetValue(key, out var list)) cells[key] = list = [];
             list.Add(leaf);
         }
@@ -1252,6 +1284,31 @@ internal sealed class OgzBrushBuilder
                 group.Add(leaf);
             }
         }
+    }
+
+    /// <summary>
+    /// The solid cubes with the alpha material as boxes, joined where every side they extend keeps one texture. A side
+    /// the game does not draw because another see-through cube covers it is <see cref="Covered"/> (invisible), so it
+    /// is never joined with a drawn one: inside the glass it would show. Against anything else it takes any texture.
+    /// </summary>
+    private void SeeThroughBoxes(OgzBrushPlan plan)
+    {
+        for (int leaf = 0; leaf < _leafCount; leaf++)
+        {
+            if (_cls[leaf] != ClsSeeThrough) continue;
+            int s = Size(leaf);
+            var box = new OgzBrushPlan.AirBox();
+            (box.Lo[0], box.Lo[1], box.Lo[2]) = (_lx[leaf], _ly[leaf], _lz[leaf]);
+            (box.Hi[0], box.Hi[1], box.Hi[2]) = (_lx[leaf] + s, _ly[leaf] + s, _lz[leaf] + s);
+            for (int o = 0; o < 6; o++)
+            {
+                box.Side[o] = OwnSide(leaf, o);
+                if (box.Side[o] < 0 && Across(_lx[leaf], _ly[leaf], _lz[leaf], s, o)?.Any(a => IsAlpha(a.Leaf)) == true) box.Side[o] = Covered;
+                box.Hint[o] = NoSide;
+            }
+            plan.SeeThroughBoxes.Add(box);
+        }
+        MergeBoxes(plan.SeeThroughBoxes, _ct);
     }
 
     // ---------------------------------------------------------------- brushes
@@ -1284,21 +1341,32 @@ internal sealed class OgzBrushBuilder
         foreach (var group in plan.DetailGroups)
             foreach (int leaf in group)
                 Add(_lx[leaf], _ly[leaf], _lz[leaf], _lx[leaf] + Size(leaf), _ly[leaf] + Size(leaf), _lz[leaf] + Size(leaf));
+        foreach (var box in plan.SeeThroughBoxes) Add(box.Lo[0], box.Lo[1], box.Lo[2], box.Hi[0], box.Hi[1], box.Hi[2]);
         if (lo[0] > hi[0]) return (_worldSize / 2, _worldSize / 2, _worldSize / 2);
         return ((int)((lo[0] + hi[0]) >> 1), (int)((lo[1] + hi[1]) >> 1), (int)((lo[2] + hi[2]) >> 1));
     }
 
-    /// <summary>Every texture index the planned brushes' faces use (a hidden face uses the sky's, Red Faction's invisible texture).</summary>
-    public IEnumerable<int> UsedTextures(OgzBrushPlan plan)
+    /// <summary>
+    /// Every texture index the planned brushes' faces use (a hidden face uses the sky's, Red Faction's invisible
+    /// texture), and whether on a cube with the alpha material.
+    /// </summary>
+    public IEnumerable<(int Index, bool Alpha)> UsedTextures(OgzBrushPlan plan)
     {
         foreach (var box in plan.Boxes)
-            for (int o = 0; o < 6; o++) yield return BoxTexture(box, o);
+            for (int o = 0; o < 6; o++) yield return (BoxTexture(box, o), false);
         foreach (var p in plan.Pieces)
-            for (int o = 0; o < 6; o++) yield return PieceTexture(p, o);
+            for (int o = 0; o < 6; o++) yield return (PieceTexture(p, o), IsAlpha(p.Leaf));
         foreach (var group in plan.DetailGroups)
             foreach (int leaf in group)
-                for (int o = 0; o < 6; o++) yield return DetailTexture(leaf, o);
+                for (int o = 0; o < 6; o++) yield return (DetailTexture(leaf, o), IsAlpha(leaf));
+        foreach (var box in plan.SeeThroughBoxes)
+            for (int o = 0; o < 6; o++) yield return (SeeThroughTexture(box, o), true);
     }
+
+    private static int SeeThroughTexture(OgzBrushPlan.AirBox box, int o) => IsHiddenSide(box.Side[o]) ? Sky : box.Side[o];
+
+    // of a see-through box: a side the game never draws
+    private static bool IsHiddenSide(int side) => side is < 0 or Covered;
 
     // a face the game never draws is textured as the sky is: Red Faction's invisible texture, which RED does not light
     private static int PieceTexture(OgzBrushPlan.ConvexPiece p, int o) =>
@@ -1309,7 +1377,19 @@ internal sealed class OgzBrushBuilder
     private static int BoxTexture(OgzBrushPlan.AirBox box, int o) =>
         box.Side[o] >= 0 ? box.Side[o] : box.Hint[o] > Sky ? box.Hint[o] : DefaultTexture;
 
-    /// <summary>Emits the planned brushes in order: air boxes, convex solids, detail groups.</summary>
+    /// <summary>The corners of a box's side in lattice points, wound outward.</summary>
+    private static CubeLatticePoint[] BoxCorners(OgzBrushPlan.AirBox box, int o)
+    {
+        var corners = new CubeLatticePoint[4];
+        for (int k = 0; k < 4; k++)
+        {
+            var bit = FaceCorners[o][k];
+            corners[k] = new CubeLatticePoint(8L * (bit.X != 0 ? box.Hi[0] : box.Lo[0]), 8L * (bit.Y != 0 ? box.Hi[1] : box.Lo[1]), 8L * (bit.Z != 0 ? box.Hi[2] : box.Lo[2]));
+        }
+        return corners;
+    }
+
+    /// <summary>Emits the planned brushes in order: air boxes, convex solids, detail groups, see-through boxes.</summary>
     public void Emit(OgzBrushPlan plan, CubeGame game, CubeTextureSet textures, CubeBrushEmitter emitter, out int skyFaces)
     {
         skyFaces = 0;
@@ -1321,16 +1401,10 @@ internal sealed class OgzBrushBuilder
             faces.Clear();
             for (int o = 0; o < 6; o++)
             {
-                var corners = new CubeLatticePoint[4];
-                for (int k = 0; k < 4; k++)
-                {
-                    var bit = FaceCorners[o][k];
-                    corners[k] = new CubeLatticePoint(8L * (bit.X != 0 ? box.Hi[0] : box.Lo[0]), 8L * (bit.Y != 0 ? box.Hi[1] : box.Lo[1]), 8L * (bit.Z != 0 ? box.Hi[2] : box.Lo[2]));
-                }
                 int t = BoxTexture(box, o);
                 if (t == Sky) skyFaces++;
                 // the wall a side shows is the solid face looking back into the box
-                faces.Add(Face(game, o ^ 1, corners, t, textures));
+                faces.Add(Face(game, o ^ 1, BoxCorners(box, o), t, false, textures));
             }
             emitter.Add($"air box {n}", RfSolidFlags.Air, faces);
         }
@@ -1360,10 +1434,22 @@ internal sealed class OgzBrushBuilder
                     int t = DetailTexture(leaf, poly.Orient);
                     if (t == Sky && (_hidden[leaf] >> poly.Orient & 1) == 0) skyFaces++;
                     foreach (var piece in ConvexParts(world))
-                        faces.Add(Face(game, poly.Orient, piece, t, textures));
+                        faces.Add(Face(game, poly.Orient, piece, t, IsAlpha(leaf), textures));
                 }
             }
             emitter.Add($"detail {n}", RfSolidFlags.Detail, faces);
+        }
+        n = 0;
+        foreach (var box in plan.SeeThroughBoxes)
+        {
+            if ((++n & 0xFFF) == 0) _ct.ThrowIfCancellationRequested();
+            faces.Clear();
+            for (int o = 0; o < 6; o++)
+            {
+                if (box.Side[o] == Sky) skyFaces++;
+                faces.Add(Face(game, o, BoxCorners(box, o), SeeThroughTexture(box, o), true, textures));
+            }
+            emitter.Add($"see-through {n}", RfSolidFlags.Detail, faces);
         }
     }
 
@@ -1376,7 +1462,7 @@ internal sealed class OgzBrushBuilder
         {
             int t = PieceTexture(p, poly.Orient);
             if (t == Sky && (p.Hidden >> poly.Orient & 1) == 0) skyFaces++;
-            faces.Add(Face(game, poly.Orient, poly.Points, t, textures));
+            faces.Add(Face(game, poly.Orient, poly.Points, t, IsAlpha(p.Leaf), textures));
         }
     }
 
@@ -1466,15 +1552,18 @@ internal sealed class OgzBrushBuilder
         yield return poly;
     }
 
-    /// <summary>A face with its texture and UVs; a sky face (and a hidden one) is named <see cref="CubeTextureSet.SkyTexture"/> like any other (no face flags).</summary>
-    private static CubeBrushFace Face(CubeGame game, int orient, CubeLatticePoint[] corners, int texture, CubeTextureSet textures)
+    /// <summary>
+    /// A face with its texture (<paramref name="alpha"/>: on a cube with the alpha material) and UVs; a sky face (and a
+    /// hidden one) is named <see cref="CubeTextureSet.SkyTexture"/> like any other (no face flags).
+    /// </summary>
+    private static CubeBrushFace Face(CubeGame game, int orient, CubeLatticePoint[] corners, int texture, bool alpha, CubeTextureSet textures)
     {
         var face = textures.Face(texture);
         var (w, h) = textures.Size(texture);
         var uvs = new Vector2[corners.Length];
         for (int k = 0; k < corners.Length; k++)
             uvs[k] = CubeUv.Ogz(game, orient, corners[k].X / 8.0, corners[k].Y / 8.0, corners[k].Z / 8.0, face, w, h);
-        return new CubeBrushFace(corners, uvs, textures.Name(texture), RfFaceFlags.None);
+        return new CubeBrushFace(corners, uvs, textures.Name(texture, alpha), alpha && textures.IsSeeThrough(texture) ? RfFaceFlags.HasAlpha : RfFaceFlags.None);
     }
 
     // ---------------------------------------------------------------- checks (tests)
@@ -1505,7 +1594,7 @@ internal sealed class OgzBrushBuilder
 
     /// <summary>
     /// The faces of the planned detail brushes in lattice points (a concave leaf's faces before their convex split),
-    /// with the detail brush each belongs to (pieces first, then groups, as emitted) and whether it is textured invisible,
+    /// with the detail brush each belongs to (pieces, groups, see-through boxes, as emitted) and whether it is textured invisible,
     /// for checks.
     /// </summary>
     internal IEnumerable<(Poly Face, int Brush, bool Hidden)> DetailFaces(OgzBrushPlan plan)
@@ -1527,12 +1616,17 @@ internal sealed class OgzBrushBuilder
             }
             brush++;
         }
+        foreach (var box in plan.SeeThroughBoxes)
+        {
+            for (int o = 0; o < 6; o++) yield return (new Poly(o, BoxCorners(box, o), true), brush, IsHiddenSide(box.Side[o]));
+            brush++;
+        }
     }
 
     /// <summary>The world size the plan was made for.</summary>
     public int WorldSize => _worldSize;
 
-    /// <summary>The leaves (non-solid ones are carved), for checks: origin, size and whether it is solid.</summary>
+    /// <summary>The leaves (non-solid ones are carved), for checks: origin, size and whether it is solid (one with the alpha material is not).</summary>
     internal IEnumerable<(int X, int Y, int Z, int Size, bool Solid)> LeafCells()
     {
         for (int leaf = 0; leaf < _leafCount; leaf++) yield return (_lx[leaf], _ly[leaf], _lz[leaf], Size(leaf), _cls[leaf] == ClsSolid);

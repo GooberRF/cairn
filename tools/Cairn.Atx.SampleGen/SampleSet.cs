@@ -2,8 +2,9 @@ namespace Cairn.Atx.SampleGen;
 
 /// <summary>
 /// Builds the contents of <c>samples/</c>: a scrolling hazard-stripe animation, a shared alpha
-/// mask, a DXT1 pair, a deliberately mismatched frame, and two .atx files — one clean and one that
-/// trips a spread of lint rules.
+/// mask, a DXT1 pair, a deliberately mismatched frame, a tiled panel with its maps, and four .atx files —
+/// one clean, one that shows the [render] and [detail] sections, one that shows the map sections and one
+/// that trips a spread of lint rules.
 /// </summary>
 public static class SampleSet
 {
@@ -46,9 +47,83 @@ public static class SampleSet
         }
 
         Write(directory, "hazard_strip.atx", System.Text.Encoding.UTF8.GetBytes(CleanAtx()), written);
+        Write(directory, "hazard_flicker.atx", System.Text.Encoding.UTF8.GetBytes(RenderAtx()), written);
         Write(directory, "broken_example.atx", System.Text.Encoding.UTF8.GetBytes(BrokenAtx()), written);
+
+        Write(directory, "lamp_panel_c.tga", TinyImageWriter.Tga24(PanelSize, PanelSize, PanelBgr(PanelColour)), written);
+        Write(directory, "lamp_panel_n.tga", TinyImageWriter.Tga24(PanelSize, PanelSize, PanelBgr(PanelNormal)), written);
+        Write(directory, "lamp_panel_g.tga", TinyImageWriter.Tga24(PanelSize, PanelSize, PanelBgr(PanelGlow)), written);
+        Write(directory, "lamp_panel_s.tga", TinyImageWriter.Tga8Grey(PanelSize, PanelSize, PanelGrey(PanelShine)), written);
+        Write(directory, "lamp_panel_h.tga", TinyImageWriter.Tga8Grey(PanelSize, PanelSize, PanelGrey(PanelHeight)), written);
+        Write(directory, "lamp_panel.atx", System.Text.Encoding.UTF8.GetBytes(MapsAtx()), written);
         return written;
     }
+
+    // ── The lamp panel: two by two bevelled tiles, each with a round lamp in its middle ──
+
+    private const int PanelSize = 64;
+    private const double PanelTile = PanelSize / 2.0, PanelLampRadius = 7;
+
+    /// <summary>How far a pixel is from the middle of its tile, in pixels. The picture repeats past its edges.</summary>
+    private static (double Edge, double Lamp) PanelPlace(int x, int y)
+    {
+        double dx = Math.Abs((((x + PanelSize) % PanelTile) + 0.5) - (PanelTile / 2));
+        double dy = Math.Abs((((y + PanelSize) % PanelTile) + 0.5) - (PanelTile / 2));
+        return ((PanelTile / 2) - Math.Max(dx, dy), Math.Sqrt((dx * dx) + (dy * dy)));
+    }
+
+    /// <summary>The surface at a pixel: 1 is the front of the tiles, 0 the bottom of the joints between them.</summary>
+    private static double PanelHeight(int x, int y)
+    {
+        var (edge, lamp) = PanelPlace(x, y);
+        double tile = Math.Clamp((edge - 1) / 4, 0, 1);
+        // the lamps sit in shallow round hollows
+        return tile * (0.7 + (0.3 * Math.Clamp((lamp - PanelLampRadius) / 3, 0, 1)));
+    }
+
+    private static double PanelLamp(int x, int y) => Math.Clamp(PanelLampRadius - PanelPlace(x, y).Lamp, 0, 1);
+
+    private static double PanelShine(int x, int y) => PanelHeight(x, y) >= 1 ? 0.9 : 0.25;
+
+    private static (double R, double G, double B) PanelColour(int x, int y)
+    {
+        double metal = 0.18 + (0.3 * PanelHeight(x, y)), lamp = PanelLamp(x, y);
+        // dark where the lamps are, so that only the glow gives them their colour
+        return (metal * (1 - (0.7 * lamp)), metal * (1 - (0.8 * lamp)), (metal + 0.03) * (1 - (0.8 * lamp)));
+    }
+
+    private static (double R, double G, double B) PanelGlow(int x, int y)
+    {
+        double lamp = PanelLamp(x, y);
+        return (lamp, lamp, lamp);
+    }
+
+    /// <summary>Red to the right, green up, blue out of the surface.</summary>
+    private static (double R, double G, double B) PanelNormal(int x, int y)
+    {
+        double right = (PanelHeight(x - 1, y) - PanelHeight(x + 1, y)) * 1.5;
+        double up = (PanelHeight(x, y + 1) - PanelHeight(x, y - 1)) * 1.5;
+        double length = Math.Sqrt((right * right) + (up * up) + 1);
+        return (0.5 + (0.5 * right / length), 0.5 + (0.5 * up / length), 0.5 + (0.5 / length));
+    }
+
+    private static byte[] PanelBgr(Func<int, int, (double R, double G, double B)> colour)
+    {
+        var pixels = new byte[PanelSize * PanelSize * 3];
+        for (int i = 0; i < PanelSize * PanelSize; i++)
+        {
+            var (r, g, b) = colour(i % PanelSize, i / PanelSize);
+            pixels[i * 3] = Byte(b);
+            pixels[(i * 3) + 1] = Byte(g);
+            pixels[(i * 3) + 2] = Byte(r);
+        }
+        return pixels;
+    }
+
+    private static byte[] PanelGrey(Func<int, int, double> value) =>
+        [.. Enumerable.Range(0, PanelSize * PanelSize).Select(i => Byte(value(i % PanelSize, i / PanelSize)))];
+
+    private static byte Byte(double value) => (byte)Math.Round(Math.Clamp(value, 0, 1) * 255);
 
     private static void Write(string directory, string name, byte[] bytes, List<string> written)
     {
@@ -173,6 +248,92 @@ public static class SampleSet
         "",
     ]);
 
+    private static string RenderAtx() => string.Join("\r\n",
+    [
+        "# hazard_flicker.atx — frames in a random order, and the [render] and [detail] sections.",
+        "# Random, random_start and [render] are in Alpine Faction 1.6.0 and later, [detail] in 1.5.0 and later.",
+        "",
+        "[header]",
+        "frame_time = 120",
+        "",
+        "# 4 = Random: any frame but the one showing.",
+        "animation_mode = 4",
+        "",
+        "# Start on another frame each time a level loads.",
+        "random_start = true",
+        "",
+        "format = \"8888\"",
+        "alpha_mask = \"hazard_strip_mask.tga\"",
+        "",
+        "[render]",
+        "# Hard pixels up close.",
+        "filter = \"nearest\"",
+        "",
+        "# A quarter of the texture's width every second, for ever.",
+        "scroll_u = 0.25",
+        "",
+        "# Never darker than half brightness.",
+        "self_illumination = 0.5",
+        "",
+        "# Cut out whatever the mask leaves less than half visible.",
+        "alpha_test = 0.5",
+        "",
+        "[detail]",
+        "# Tiled four times across the texture, faintly.",
+        "texture = \"hazard_strip_mask.tga\"",
+        "scale = 4",
+        "strength = 0.5",
+        "",
+        "[[frame]]",
+        "file = \"hazard_strip_00.tga\"",
+        "",
+        "[[frame]]",
+        "file = \"hazard_strip_02.tga\"",
+        "",
+        "[[frame]]",
+        "file = \"hazard_strip_05.tga\"",
+        "",
+    ]);
+
+    private static string MapsAtx() => string.Join("\r\n",
+    [
+        "# lamp_panel.atx — metal tiles with lamps that pulse: the [normal], [glow], [specular] and [height] sections.",
+        "# They and the color of [render] are in Alpine Faction 1.6.0 and later. One image needs no [header].",
+        "",
+        "[render]",
+        "# Slightly blue. FFFFFF would change nothing.",
+        "color = \"DCE6FF\"",
+        "",
+        "[normal]",
+        "# Which way each point faces: red to the right, green up, blue out of the surface.",
+        "texture = \"lamp_panel_n.tga\"",
+        "strength = 1.2",
+        "",
+        "[glow]",
+        "# White where the lamps are and black elsewhere; the colours come from below.",
+        "texture = \"lamp_panel_g.tga\"",
+        "color = \"FF7A1E\"",
+        "",
+        "# Once every two seconds, between a dim red and the colour above.",
+        "pulse_speed = 0.5",
+        "pulse_color = \"401004\"",
+        "",
+        "[specular]",
+        "# The fronts of the tiles shine and the joints hardly do. Without a texture everything would.",
+        "texture = \"lamp_panel_s.tga\"",
+        "strength = 0.6",
+        "gloss = 32",
+        "",
+        "[height]",
+        "# White is the surface and black the deepest.",
+        "texture = \"lamp_panel_h.tga\"",
+        "scale = 0.03",
+        "",
+        "[[frame]]",
+        "file = \"lamp_panel_c.tga\"",
+        "",
+    ]);
+
     private static string BrokenAtx() => string.Join("\r\n",
     [
         "# broken_example.atx — deliberately wrong, to show what the Problems panel catches.",
@@ -183,7 +344,7 @@ public static class SampleSet
         "# ATX021: below the 1 ms minimum, so the game clamps it.",
         "frame_time = 0",
         "",
-        "# ATX022: only 0-3 are valid, so the game falls back to Static.",
+        "# ATX022: only 0-4 are valid, so the game falls back to Static.",
         "animation_mode = 7",
         "",
         "# ATX030: has no effect while the mode is Static.",

@@ -17,6 +17,15 @@ public sealed record PlaybackSpec(
     /// <summary>Number of frames.</summary>
     public int FrameCount => FrameTimeOverridesMs.Count;
 
+    /// <summary>Whether the file asks for a random first frame.</summary>
+    public bool RandomStart { get; init; }
+
+    /// <summary>
+    /// Whether the first frame really is picked at random: Play Once always starts at the first
+    /// frame, and with one frame there is nothing to pick.
+    /// </summary>
+    public bool StartsAtRandom => RandomStart && Mode != AtxAnimationMode.PlayOnce && FrameCount > 1;
+
     /// <summary>Builds a spec from a parsed document, applying the same clamps the game applies.</summary>
     public static PlaybackSpec FromModel(AtxModel model)
     {
@@ -25,7 +34,8 @@ public sealed record PlaybackSpec(
             model.Header.EffectiveAnimationMode,
             model.Header.EffectiveInitiallyOn,
             model.Header.EffectiveFrameTimeMs,
-            [.. model.Frames.Select(f => f.FrameTimeOverrideMs)]);
+            [.. model.Frames.Select(f => f.FrameTimeOverrideMs)])
+        { RandomStart = model.Header.EffectiveRandomStart };
     }
 }
 
@@ -40,6 +50,7 @@ public sealed class AtxPlayback
     /// <c>atx_do_frame</c> gives each mode: Loop is the sum of every frame time, Ping-Pong also
     /// pays for the way back down, Play Once ends when it reaches the last frame (which it then
     /// holds), and Static never advances at all. A single frame never animates in any mode.
+    /// Random has no cycle (<see cref="HasCycle"/>): for it this is the time to show every frame once.
     /// </summary>
     public static long CycleDurationMs(AtxModel model)
     {
@@ -65,11 +76,25 @@ public sealed class AtxPlayback
         return total;
     }
 
-    private readonly PlaybackSpec _spec;
+    /// <summary>
+    /// Whether a mode plays its frames in a fixed order, so that "how long is one run" has an answer.
+    /// Static never moves and Random never repeats itself, so neither has one.
+    /// </summary>
+    public static bool HasCycle(AtxAnimationMode mode) =>
+        mode is AtxAnimationMode.PingPong or AtxAnimationMode.Loop or AtxAnimationMode.PlayOnce;
 
-    public AtxPlayback(PlaybackSpec spec)
+    private readonly PlaybackSpec _spec;
+    private readonly Random _random;
+
+    /// <param name="spec">What to play.</param>
+    /// <param name="random">
+    /// Where the Random mode and a random start take their picks from; one with a seed makes them
+    /// repeatable. Left out, every controller picks differently.
+    /// </param>
+    public AtxPlayback(PlaybackSpec spec, Random? random = null)
     {
         _spec = spec ?? throw new ArgumentNullException(nameof(spec));
+        _random = random ?? Random.Shared;
         BaseFrameTimeMs = Math.Max(AtxSchema.MinFrameTimeMs, spec.BaseFrameTimeMs);
         Reset();
     }
@@ -95,12 +120,16 @@ public sealed class AtxPlayback
     /// <summary>Number of frames.</summary>
     public int FrameCount => _spec.FrameCount;
 
-    /// <summary>Returns the controller to its level-load state.</summary>
+    /// <summary>
+    /// Returns the controller to its level-load state. With a random start that is a new pick each
+    /// time, as in the game: the frame is picked even when nothing plays, and then held.
+    /// </summary>
     public void Reset()
     {
         Playing = _spec.Mode != AtxAnimationMode.Static && _spec.InitiallyOn;
-        CurrentFrame = 0;
-        Direction = 1;
+        CurrentFrame = _spec.StartsAtRandom ? _random.Next(FrameCount) : 0;
+        // A ping-pong that starts on the last frame can only go back from it.
+        Direction = FrameCount > 1 && CurrentFrame == FrameCount - 1 ? -1 : 1;
         TimeInFrameSeconds = 0f;
     }
 
@@ -173,6 +202,11 @@ public sealed class AtxPlayback
                         stopAdvancing = true;
                     }
                     break;
+                case AtxAnimationMode.Random:
+                    // One of the other frames, each as likely as the next.
+                    int pick = _random.Next(n - 1);
+                    CurrentFrame = pick < CurrentFrame ? pick : pick + 1;
+                    break;
                 case AtxAnimationMode.Static:
                     break;
             }
@@ -210,7 +244,8 @@ public sealed class AtxPlayback
 
     /// <summary>
     /// The frames one full cycle visits, in order. Loop and Play Once run 0..n-1; Ping-Pong runs
-    /// 0..n-1 and back down to 1; Static is a single frame.
+    /// 0..n-1 and back down to 1; Static is a single frame. Random visits them in no order, so for it
+    /// this is a strip of every frame once, as the file lists them.
     /// </summary>
     public IReadOnlyList<int> TimelineFrames => BuildTimeline(_spec.Mode, FrameCount);
 
@@ -253,7 +288,8 @@ public sealed class AtxPlayback
     /// <summary>
     /// How long one full cycle takes, in seconds: the sum of the frame times for Loop, the sum
     /// without the held last frame for Play Once, and the full there-and-back sum for Ping-Pong.
-    /// Static has no duration.
+    /// Static has no duration. For Random it is the length of the strip in <see cref="TimelineFrames"/>:
+    /// every frame once.
     /// </summary>
     public double TotalLoopDurationSeconds
     {
@@ -271,7 +307,8 @@ public sealed class AtxPlayback
 
     /// <summary>
     /// Jumps to the frame that would be showing <paramref name="seconds"/> into the cycle, and
-    /// sets the direction Ping-Pong would have at that point.
+    /// sets the direction Ping-Pong would have at that point. For Random it is the frame at that place
+    /// in the strip; what follows it is picked as always.
     /// </summary>
     public void Seek(double seconds)
     {

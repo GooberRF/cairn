@@ -12,6 +12,7 @@ Read the guide for how to do things; come here when you need the exact meaning o
 - [Animated textures (ATX)](#animated-textures-atx)
   - [ATX frames list and menus](#atx-frames-list-and-menus) ·
     [ATX preview, source editor and problems](#atx-preview-source-editor-and-problems) ·
+    [ATX file format](#atx-file-format) ·
     [Animated texture problem codes](#animated-texture-problem-codes) · [ATX settings](#atx-settings)
 - [Animations and meshes](#animations-and-meshes)
   - [Clip and mesh concepts](#clip-and-mesh-concepts) · [Clip and mesh tabs](#clip-and-mesh-tabs) ·
@@ -219,11 +220,22 @@ timing before and after; one undo step.
 
 ### ATX preview, source editor and problems
 
-**Preview.** Plays the animation by the game's playback rules with the alpha mask applied. **View › Play / Pause
-Preview** (**Space**). Options: target-format simulation (an approximation of the game's texture conversion), 3×3
-tiling for seam checks, alpha-only view.
+**Preview.** Plays the animation by the game's playback rules with the alpha mask, the alpha cutoff, the tint, the detail
+texture, bumps, highlights and the glow applied. **View › Play / Pause Preview** (**Space**). Options: **Format** (an
+approximation of the game's texture conversion), **Tile** (three tiles across and down with the file's wrapping and
+scroll; on by itself when the file sets a wrap or scroll key), **Detail** (shows or hides the detail texture), **Alpha**
+(alpha only), **Light** (how bright the surface is) and **Start over** (begins again as when a level loads, on another
+frame with `random_start`). With `[normal]` or `[specular]`, dragging on the picture moves the lamp (with the right
+mouse button when the picture is larger than the pane), and **Reset light** puts it back.
 
-**Source editor.** Syntax highlighting, completion, hover documentation for every keyword, **Edit › Find…**
+**Settings form.** The `[header]` settings, then a group each for **Rendering** (`[render]`), **Normal map** (`[normal]`),
+**Glow map** (`[glow]`), **Specular highlights** (`[specular]`), **Height map** (`[height]`) and **Detail texture**
+(`[detail]`), closed until opened; their headings sum up what the file sets. A setting put back to its default is taken
+out of the file. **The file has a [specular] section** writes that section with nothing in it, or removes it. A colour is
+typed as six hexadecimal digits; an empty field puts it back to its default.
+
+**Source editor.** Syntax highlighting, completion, hover documentation for every section and key, a sample of a colour
+under the pointer, **Edit › Find…**
 (**Ctrl+F**), **Edit › Find and Replace…** (**Ctrl+H**), **Edit › Toggle Comment** (**Ctrl+/**). **View › Focus Source
 Editor** (**Ctrl+E**) moves the keyboard focus to it. Right-click a problem in the text for its quick fixes.
 
@@ -236,6 +248,106 @@ game's packfiles and its `user_maps\textures`, `user_maps\projects`, `user_maps\
 
 **Help.** **Help › Animated textures › ATX format reference** documents every keyword.
 
+### ATX file format
+
+An `.atx` is a TOML text file (Alpine Faction 1.4.0+). Keys are case-sensitive; texts from a fixed set are not. A key
+that is left out has its default. `cairn-cli schema atx` prints the same list. The **Since** column names the first
+Alpine Faction version with the key where that is later than 1.4.0; earlier versions ignore the key.
+
+**`[header]`** (optional): the whole texture.
+
+| Key | Type | Values | Default | Since | What it does |
+|---|---|---|---|---|---|
+| `frame_time` | whole number | 1 or more, ms | 100 | | How long each frame is shown. |
+| `animation_mode` | whole number | 0 Static, 1 Ping-Pong, 2 Loop, 3 Play Once, 4 Random | 0 | Random: 1.6.0 | How the frames advance. Before 1.6.0, 4 counts as Static. |
+| `initially_on` | true or false | | true | | Whether it plays when the level loads. |
+| `random_start` | true or false | | false | 1.6.0 | Starts on a frame picked at random at each load. No effect with Play Once. |
+| `format` | text | `565`, `4444`, `1555`, `888`, `8888`, or with `_rgb` / `_argb` | the frames' own | | The pixel format frames are converted to. Not for DXT frames. |
+| `alpha_mask` | text | an image name, 31 characters at most | none | | An 8-bit image used as the transparency of every frame. |
+| `material` | text | `default`, `rock`, `metal`, `flesh`, `water`, `lava`, `solid`, `sand`, `ice`, `glass` | from the texture's name | | The surface for footsteps and impacts. |
+
+**`[render]`** (optional, 1.6.0): how the texture is drawn.
+
+| Key | Type | Values | Default | Since | What it does |
+|---|---|---|---|---|---|
+| `wrap_u` | text | `repeat`, `clamp`, `mirror` | `repeat` | 1.6.0 | What shows past the left and right edges. |
+| `wrap_v` | text | `repeat`, `clamp`, `mirror` | `repeat` | 1.6.0 | What shows past the top and bottom edges. |
+| `filter` | text | `default`, `nearest` | `default` | 1.6.0 | `nearest` keeps the pixels sharp up close; `default` follows the player's settings. |
+| `scroll_u` | number | -100 to 100, tiles per second | 0 | 1.6.0 | Slides the picture left, or right when negative. |
+| `scroll_v` | number | -100 to 100, tiles per second | 0 | 1.6.0 | Slides the picture up, or down when negative. |
+| `self_illumination` | number | 0 to 1 | 0 | 1.6.0 | The least light the texture is drawn with. |
+| `alpha_test` | number | 0 to 1 | 0 (off) | 1.6.0 | Parts with less alpha than this are not drawn. |
+| `color` | text | a colour, such as `FF8000` | `FFFFFF` | 1.6.0 | Multiplies the texture's colours, not its transparency, glow or highlights. |
+
+A colour is six hexadecimal digits in quotes, two each for red, green and blue, with no `#` in front.
+
+**`[normal]`** (optional, 1.6.0): a normal map, whose bumps light brings out.
+
+| Key | Type | Values | Default | Since | What it does |
+|---|---|---|---|---|---|
+| `texture` | text | an image name, 31 characters at most, not an `.atx` | required unless `enabled` is false | 1.6.0 | The map: red is right, green up, blue out of the surface; all three are read. Without a usable name the section is left out. |
+| `strength` | number | 0 to 8 | 1 | 1.6.0 | How deep the bumps look. 0 is flat. |
+| `enabled` | true or false | | true | 1.6.0 | `false` also turns off the bumps the game would add by itself. |
+
+**`[glow]`** (optional, 1.6.0): a glow map, added to the lit surface.
+
+| Key | Type | Values | Default | Since | What it does |
+|---|---|---|---|---|---|
+| `texture` | text | an image name, 31 characters at most, not an `.atx` | required unless `enabled` is false | 1.6.0 | The map; black does not glow. Without a usable name the section is left out. |
+| `strength` | number | 0 to 8 | 1 | 1.6.0 | How brightly it glows. |
+| `color` | text | a colour | `FFFFFF` | 1.6.0 | Multiplies the map. |
+| `pulse_speed` | number | 0 to 20, cycles per second | 0 (steady) | 1.6.0 | How often the glow goes from `color` to `pulse_color` and back. |
+| `pulse_color` | text | a colour | `000000` | 1.6.0 | The other end of the pulse, reached halfway through. |
+| `enabled` | true or false | | true | 1.6.0 | `false` turns the glow off. |
+
+**`[specular]`** (optional, 1.6.0): highlights where lights shine on the surface. The section may be empty: the whole
+surface then shines evenly.
+
+| Key | Type | Values | Default | Since | What it does |
+|---|---|---|---|---|---|
+| `texture` | text | an image name, 31 characters at most, not an `.atx` | none (shines evenly) | 1.6.0 | Where it shines: red channel, white fully. With an unusable or empty name the section is left out. |
+| `strength` | number | 0 to 8 | 1 | 1.6.0 | How bright the highlights are. |
+| `gloss` | number | 1 to 128 | 20 | 1.6.0 | The higher, the smaller and sharper the highlights. |
+| `enabled` | true or false | | true | 1.6.0 | `false` turns the highlights off. |
+
+**`[height]`** (optional, 1.6.0): a height map, which makes the surface look carved.
+
+| Key | Type | Values | Default | Since | What it does |
+|---|---|---|---|---|---|
+| `texture` | text | an image name, 31 characters at most, not an `.atx` | required unless `enabled` is false | 1.6.0 | The map: red channel, white is the surface and black the deepest. Without a usable name the section is left out. |
+| `scale` | number | 0 to 0.25 | 0.04 | 1.6.0 | How deep black is, as a part of the shorter side of one texture repeat. |
+| `enabled` | true or false | | true | 1.6.0 | `false` turns the depth off. |
+
+**`[detail]`** (optional, 1.5.0): a second texture tiled finely over this one up close.
+
+| Key | Type | Values | Default | Since | What it does |
+|---|---|---|---|---|---|
+| `texture` | text | an image name, 31 characters at most, not an `.atx` | required unless `enabled` is false | 1.5.0 | The greyscale detail image. Without a usable name the section is left out. |
+| `scale` | number | 0.01 to 1024 | 8 | 1.5.0 | How often it repeats across this texture's width. |
+| `strength` | number | 0 to 8 | 1 | 1.5.0 | How strongly it shows. |
+| `enabled` | true or false | | true | 1.5.0 | `false` also turns off the detail the game would add by itself. |
+
+**`[[frame]]`** (one or more): the frames in playing order.
+
+| Key | Type | Values | Default | Since | What it does |
+|---|---|---|---|---|---|
+| `file` | text | an image name, 31 characters at most, not an `.atx` | required | | The frame's image. |
+| `frame_time` | whole number | 1 or more, ms | the texture's | | How long this frame is shown. |
+| `material` | text | as in `[header]` | the texture's | | The surface while this frame shows. |
+
+All sections but `[header]` and `[[frame]]` take effect with Alpine Faction's Direct3D 11 renderer. A number outside its
+range counts as the nearest limit. The images of `[normal]`, `[glow]`, `[specular]`, `[height]` and `[detail]` can have any
+size, and need names that no `.atx` file has.
+
+Where the preview differs from the game:
+
+- One white lamp in front of the texture and some even light stand in for the lights of the level, and only when the file
+  has bumps or highlights. The surface is seen straight on.
+- It does not draw the height map.
+- It does not fade the detail texture with distance, or soften highlights far away.
+- It follows the wrap and scroll keys for textures of any size, while the game can leave them out for a texture whose
+  sides are not powers of two.
+
 ### Animated texture problem codes
 
 | Code | Kind | Problem | What to do |
@@ -243,24 +355,28 @@ game's packfiles and its `user_maps\textures`, `user_maps\projects`, `user_maps\
 | ATX001 | Error | The file is not valid TOML, so the game refuses to load the texture. | Look for a missing quote or `=`, or a key written twice in one section. |
 | ATX002 | Error | There are no frames. | Add at least one `[[frame]]` section with a `file = "name.tga"` line. |
 | ATX003 | Error | A frame names no image. | Give every `[[frame]]` a `file` line. |
-| ATX004 | Error | A frame points at another `.atx`. | Point it at an image file. |
+| ATX004 | Error | A frame or the alpha mask points at another `.atx`. | Name an image file. |
 | ATX005 | Error | An unknown pixel format. | Use one the message lists, or remove the line to keep the frames' own format. |
 | ATX006 | Error | An unknown surface material. | Use one the message lists. |
-| ATX007 | Error / Warning | A section written in the wrong form: a wrong header is ignored (warning), a wrong frame list stops the texture from loading (error). | Write one `[header]` section, and each frame as its own `[[frame]]` section. |
+| ATX007 | Error / Warning | A section written in the wrong form: a wrong header is ignored (warning), a wrong frame list stops the texture from loading (error). | Write one `[header]` section (and one of each other kind that is used, such as `[render]`), and each frame as its own `[[frame]]` section. |
+| ATX008 | Error | A frame or the alpha mask has the `.atx` file's own name, extension aside. The game mixes the two up and the texture can break. | Give the image another name. |
 | ATX010 | Warning | A frame's image was not found. | Put it next to the `.atx` or in a search folder. The game cannot load the texture until it finds every frame. |
-| ATX011 | Error | A frame differs from frame 0 in width, height, pixel format or mip count (a warning when that is not certain). | Export every frame with the same settings. |
+| ATX011 | Error | A frame differs from frame 0 in width, height, pixel format or mip count (a warning when that is not certain). | Export every frame with the same settings and file type: with power-of-two sizes a TGA gets mip levels and a PNG or JPG does not. |
 | ATX012 | Warning | The alpha mask was not found. | Put it next to the `.atx` or in a search folder. |
 | ATX013 | Error | The alpha mask does not have the size and mip levels of frame 0 (a warning when that is not certain). | Export it to match. |
 | ATX014 | Error | The alpha mask is not 8-bit. | Export it as an 8-bit greyscale or paletted TGA or VBM. |
 | ATX015 | Error | `format` or `alpha_mask` on frames the game cannot transform. | Remove the line, or export the frames as uncompressed images. |
 | ATX016 | Warning | An image cannot be read. | Export it again. |
+| ATX017 | Warning | The detail texture was not found. The texture loads without it. | Put it next to the `.atx` or in a search folder. |
+| ATX018 | Warning | A normal, glow, specular or height map was not found. The texture loads without what it adds. | Put it next to the `.atx` or in a search folder. |
+| ATX019 | Warning | A map or detail texture has the name of an `.atx`, this file included. The game finds that first and cannot use it, so the section does nothing. | Give the image a name that no `.atx` has. |
 | ATX020 | Warning | A value of the wrong type. | Write it as the message says. |
 | ATX021 | Warning | A frame time below 1 ms; the game uses 1 ms. | Use 1 or more; 50 to 150 suits most animated textures. |
-| ATX022 | Warning | An unknown animation mode; the game falls back to Static. | 0 Static, 1 Ping-Pong, 2 Loop, 3 Play Once. |
-| ATX023 | Warning | An unknown setting, which the game ignores. | Correct the name or remove the line. |
-| ATX024 | Warning | A setting or section outside the format, which the game ignores. | Remove it, or move it into `[header]`. |
+| ATX022 | Warning | An unknown animation mode; the game falls back to Static. | 0 Static, 1 Ping-Pong, 2 Loop, 3 Play Once, 4 Random. |
+| ATX023 | Warning | An unknown setting, which the game ignores. | Correct the name, move the line to the section it belongs in, or remove it. |
+| ATX024 | Warning | A setting or section outside the format, which the game ignores. | Remove it, or move it into the section it belongs in. Section names are in small letters. |
 | ATX026 | Warning | An image name with a folder in it. | Use only the file name. |
-| ATX027 | Warning | A name longer than the game keeps. | Rename the file to 31 characters or fewer, and update the frames. |
+| ATX027 | Error / Warning | A name of more than 31 characters: with a frame or alpha mask the game refuses to load the texture (error); of the `.atx` file's own name, extension included, it keeps only the start (warning). | Rename the file to 31 characters or fewer, and update the lines that use it. |
 | ATX028 | Warning | An image type the game does not load. | Use one the message lists. |
 | ATX030 | Info | `initially_on` on a Static texture. | Remove the line, or choose another mode. |
 | ATX031 | Info | An animation of a single frame. | Add frames, or set the mode to Static. |
@@ -269,6 +385,23 @@ game's packfiles and its `user_maps\textures`, `user_maps\projects`, `user_maps\
 | ATX035 | Info | An alpha mask makes the game use a format with transparency. | Nothing; it can take more memory. |
 | ATX036 | Info | An alpha mask reduced to on or off by the 1555 format. | Use 4444 or 8888 for soft edges. |
 | ATX037 | Info | An empty value, which counts as not set. | Remove the line or fill it in. |
+| ATX038 | Info | `random_start` without an effect: with Play Once, or a single frame. | Remove the line. |
+| ATX039 | Info | A setting written at its default. | Remove the line. |
+| ATX040 | Warning | A number outside its range; the game uses the nearest limit. | Write a number in the range the message gives. |
+| ATX041 | Warning | A number the game cannot use, such as `nan` or `inf`; it uses the default. | Write an ordinary number, or remove the line. |
+| ATX042 | Warning | An unknown `wrap_u`, `wrap_v` or `filter` value; the game uses the default. | Use one the message lists. |
+| ATX043 | Warning | A `[detail]` section the game leaves out: no image, an `.atx`, or a name over 31 characters. The texture loads without it. | Name an image file, or write `enabled = false`. |
+| ATX044 | Warning | A `[normal]`, `[glow]`, `[specular]` or `[height]` section the game leaves out: no image, an `.atx`, or a name over 31 characters. The texture loads without it. | Name an image file, or write `enabled = false`. `[specular]` may have no `texture` line, but not an empty one. |
+| ATX045 | Warning | A colour that is not six hexadecimal digits in quotes; the game uses the default. | Write it like `"FF8000"`, with no `#`. |
+| ATX046 | Warning | A frame, alpha mask or map with a file of the same name and an earlier type (`.dds`, `.png`, `.jpg`, `.jpeg`, `.vbm`), which the game loads instead. | Name that file, or remove or rename it. |
+| ATX047 | Warning | A detail texture that is almost black, below 1/64 on average, which the game does not use. | Use a greyscale image around middle grey. |
+| ATX050 | Info | A texture that scrolls on an axis set to clamp: it slides off the face. | Use `repeat` or `mirror` on that axis. |
+| ATX051 | Info | `alpha_test` on frames without transparency. | Use images with an alpha channel, add an `alpha_mask`, or remove the line. |
+| ATX052 | Info | A `scale` in `[detail]` that is not a whole number, on a texture that scrolls: the detail jumps. | Use a whole number. |
+| ATX053 | Info | `pulse_color` on a glow that does not pulse. | Set `pulse_speed`, or remove the line. |
+| ATX054 | Info | A `scale` in `[height]` above 0.1: layers can show at an angle. | Try a smaller one. |
+| ATX055 | Info | A `strength` in `[specular]` of 1 or more, which is also the default: highlights can wash out a bright texture. | Start from 0.3 to 0.7. |
+| ATX056 | Info | A normal map whose average colour is far from (128, 128, 255): it may be an ordinary picture, or have only two channels or be in object space, which the game does not read. | Use a tangent-space map with all three channels. |
 
 ### ATX settings
 
@@ -2001,7 +2134,7 @@ DXT1, 10 mipmaps` for a `.tga` that holds a DDS texture).
 | `.v3m`, `.v3c`, `.v3d`, `.vcm`, `.rfm`, `.rfc` | The mesh with its textures, display toggles and orbit camera (exporter and PS2 meshes as they convert). |
 | `.rfa` | The clip on a character mesh with the same bone count (from the packfile first, then the game). |
 | `.vfx` | The effect playing. |
-| `.atx` | The animated texture playing, with its alpha mask. |
+| `.atx` | The animated texture playing, with its alpha mask, wrapping, scroll, alpha cutoff and detail texture. |
 | `.peg` | The pack's textures (size, format, mip levels, frames) above the selected one; an animated texture plays; MPEG-2 backgrounds show with black as transparent when that setting is on, or are marked as not converted when decoding is off. |
 | `.rfl`, `.rfg` | The level or group file in 3D with its textures (from the packfile first), with the toolbar of a level tab (**Compiled**/**Brushes**, **Faces**, **Objects**, **Lighting**, **Fly**, **Frame**); object markers start hidden. |
 | `.rfm`, `.rfc` (Red Faction II) | The mesh with its textures from the group's `.peg` packs. |
@@ -2993,7 +3126,7 @@ selection. Only the sections that apply to the sources and the chosen format are
 | **Static mesh** | **One submesh per brush, room or mover**, or **One submesh for the whole level**. |
 | **Red Faction II** | See [Red Faction II level options](#red-faction-ii-level-options). Shown when a source is a Red Faction II level. |
 | **Red Faction for N-Gage** | **Red Faction metres per N-Gage unit** (2.35), **Default scale**, **Copy the textures beside a static mesh or group file**. Shown when a source is an `.xff`. See [Red Faction for N-Gage levels](#red-faction-for-n-gage-levels). |
-| **Cube engine** (*game* **map**) | **Red Faction metres per map unit** (per cube for Cube and AssaultCube), **Default scale**, **Smallest cube kept** (`.ogz` only), **Copy the textures beside the group file**, **Name prefix**, **Objects to carry** (Lights, Items and flags, Spawn points, Jump pads, Teleporters, Map models). Shown for a Cube engine map, in place of Geometry, Faces to include and Objects to carry; the format is always **Group file (.rfg)** and **Where** offers next to the source or a folder. See [Cube engine maps](#cube-engine-maps). |
+| **Cube engine** (*game* **map**) | **Red Faction metres per map unit** (per cube for Cube and AssaultCube), **Default scale**, **Smallest cube kept** (`.ogz` only), **Copy the textures beside the group file**, **Material maps and scrolling** (`.ogz` only), **Name prefix**, **Objects to carry** (Lights, Items and flags, Spawn points, Jump pads, Teleporters, Map models). Shown for a Cube engine map, in place of Geometry, Faces to include and Objects to carry; the format is always **Group file (.rfg)** and **Where** offers next to the source or a folder. See [Cube engine maps](#cube-engine-maps). |
 | **Brushes** (meshes, glTF, OBJ) | **Solid when closed, else detail (recommended)**, **Always solid brushes**, **Always detail brushes**. Brushes Cairn wrote to glTF or OBJ keep their own flags. |
 | **Level of detail** (`.v3m`, `.v3c`, glTF, OBJ) | LOD 0 (the most detailed) to LOD 5; a submesh with fewer LODs uses its last one. A glTF or OBJ file Cairn wrote from a mesh holds each submesh once per LOD; only the chosen LOD becomes a brush. |
 | **Where** | **Into the packfile** (for a file opened from one: new entries, one undo step), **Next to the source** (never the game folder), **Into a folder**; **Replace** (off: a taken name gets a free one; on: Cairn asks before replacing). |
@@ -3249,9 +3382,10 @@ AssaultCube) and reads configs, images and models only inside it. Sauerbraten an
 and the map's own `.cfg` (beside the map); Cube and AssaultCube up to 1.2 the default settings, the map folder's
 `package.cfg` and the map's `.cfg`; AssaultCube 1.3 maps saved with an automatic map config (all the official ones)
 use only the config stored in the map. The config reader follows `exec`, `loop`, `texture`, `texturereset`,
-`texscale`, `texrotate`, `texoffset`, Tesseract's texture helpers, the map model commands and `skybox`; conditions,
-aliases and other commands are skipped and counted in the report (LC107). Without an install the brushes still
-convert: the faces name `cube_<index>.tga` and no map models are found.
+`texscale`, `texrotate`, `texoffset`, `texscroll`, `texcolor`, `setshader`, `setshaderparam`, Tesseract's texture
+helpers, the map model commands and `skybox`; conditions, aliases and other commands are skipped and counted in the
+report (LC107). Without an install the brushes still convert: the faces name `cube_<index>.tga` and no map models are
+found.
 
 **Options** (the Convert window's **Cube engine** section; remembered with the other choices, the scale for each game
 on its own):
@@ -3261,6 +3395,7 @@ on its own):
 | **Red Faction metres per map unit** (per cube for Cube and AssaultCube) | Sauerbraten 0.125, Tesseract 0.09375, AssaultCube 0.375, Cube 0.4375 | How big the level becomes, from 0.001 to 10. Sauerbraten's is the game's own 8 units to a metre; the others are derived from each game's player size and are estimates. **Default scale** puts it back. A number outside the range turns red and turns **Convert** off. |
 | **Smallest cube kept** (`.ogz` only) | 1 unit | 1, 2, 4, 8 or 16 units. Cubes smaller than this merge into the cube of this size around them: solid when at least half of it was solid, else empty, each side textured as its small cubes showed it. A `.cgz` always converts whole (a value remembered from an `.ogz` is not used for it). |
 | **Copy the textures beside the group file** | on | Writes each texture the map (and its map models) use beside the `.rfg`, decoded from the game's image to the `.tga` the faces name: 24-bit, or 32-bit when a pixel is not opaque. Off writes the names only. |
+| **Material maps and scrolling** (`.ogz` only) | on | Writes an `.atx` for each texture that has more than an image, which its faces name. Needs the textures copied. See below. `materialMaps` in `cairn-cli`. |
 | **Name prefix** | the map's first four letters or digits, lower case, and `_` (`another_way.ogz`: `anot_`); empty after you last cleared it | Put before the name of every texture, skin and mesh the conversion names (the files written beside the `.rfg` and every reference to them: brush faces, mesh materials, placed meshes), so they do not clash with another installed map's files (the game finds files by name in all packfiles). Never put before stock Red Faction names (`sld_invisible01.tga`). Up to 8 letters, digits, `_` or `-`; anything else turns red and turns **Convert** off. Only whether it was cleared is remembered; the prefix itself comes from each map's name. |
 | **Objects to carry** | all | **Lights**, **Items and flags**, **Spawn points**, **Jump pads** and **Teleporters** (Sauerbraten, Tesseract and Cube) and **Map models** (with Teleporters, also the teleporters' models). Kinds the map's game does not have are not offered. |
 
@@ -3296,6 +3431,12 @@ applies in turn to a world that starts solid:
   never shows, because the cube beside it is solid or covers it with its own face, keeps its place (the brush stays
   closed) but gets `sld_invisible01.tga`, which the game does not draw and RED gives no lightmap (LC104 counts these
   faces); a face only partly covered keeps its texture.
+- **See-through brushes** (`.ogz` only), detail brushes too: cubes with the alpha material. To the air brushes they are
+  open space, because the games draw the walls against them. Whole cubes join into boxes while every side keeps one
+  texture (named `see-through <number>`); deformed ones are made as the other deformed cubes but never joined or
+  grouped with ordinary ones. A side against another see-through cube, which the games do not draw, is invisible. RED
+  marks a face as see-through from its texture's alpha channel on detail brushes only. When cubes merge at the detail
+  level, the merged cube is see-through when more than half of what is solid in it is.
 
 Faces with the sky texture (slot 0), and an `.ogz`'s air sides at the world's edge, are ordinary faces with Red
 Faction's stock invisible texture `sld_invisible01.tga` and no face flags (no show sky); the texture is not copied,
@@ -3313,13 +3454,54 @@ the prefix and extension kept whole, and numbered (`_2`) when two names would be
 same order; a mesh's name is kept to 31 characters the same way. A model skin with a generic name (`skin`, `diffuse`)
 gets its folder's name first (`box_skin.tga`). Texture coordinates follow the games' world-aligned mapping with the
 slot's scale, rotation and offset: 8 texels per unit in Sauerbraten, 16 in Tesseract, 32 per cube in Cube and
-AssaultCube. A missing image is assumed 256 pixels wide and high (reported, LC107).
+AssaultCube. A missing image is assumed 256 pixels wide and high (reported, LC107). A wall's `.tga` has no alpha channel,
+whatever the image has: the games do not see through an ordinary cube (many images keep their shine there), and Red
+Faction would. A model skin keeps its alpha, so an image used on both is written twice.
+
+**See-through textures** (`.ogz`). A texture on a cube with the alpha material gets a 32-bit copy named after the image
+with `_a` (`glass_a.tga`), within 31 characters. Its alpha is `texalpha`'s first number (0.5 when not set), times the
+opacity an image gives each pixel when the shader reads one:
+
+| Shader | Opacity from |
+|---|---|
+| `alphaworld`, `glowalphaworld`, `pulseglowalphaworld`; Sauerbraten's `bumpalphaworld` and `bumpspecalphaworld` | The brightness of the `s` image; without one the `a` image (its alpha channel, else its brightness); else the image's own alpha. In Tesseract a slot with an `n` image does not use the `a` image here. |
+| `bumpspecmapalphaworld`; in Tesseract every `bump...alphaworld` | The red of the `z` image; without one the `a` image (in Sauerbraten only when the slot has an `s` image); else the `n` image's alpha. |
+| Any other | None: the same opacity everywhere. |
+
+A virtual slot's own `texalpha` replaces its slot's; equal results share a copy. When it comes to opaque everywhere the
+faces name the ordinary `.tga`, as they do for `texalpha 0 0` in Sauerbraten, which draws such a cube with the ordinary
+ones. When it comes to nothing they get `sld_invisible01.tga` and stay solid. Not carried, and counted in the report
+and the level information file: `texalpha`'s second number (the opacity from behind; Red Faction draws no face from
+behind) and Tesseract's `texrefract`. A texture that also has an `.atx` has the copy as its frame.
+
+**Material maps and scrolling** (`.ogz`). What a texture slot has besides its image goes into an `.atx` for Alpine
+Faction 1.6.0 and later. Its shader (`setshader`) decides which images count: one the shader does not use is left out.
+A virtual slot's own parameters, scroll and colour replace its slot's.
+
+| `.atx` | From | |
+|---|---|---|
+| `[normal]` `texture` | The `n` image | Green is turned round: the games' normal maps have green down the image, Alpine Faction's up. |
+| `[specular]` `texture` | The brightness of the `s` image; without one, the image's alpha | Only for a shader with a specular map; one that shines evenly gives a section without `texture`. An image of one value goes into `strength`. |
+| `[specular]` `strength`, `gloss` | `specscale` and, in Tesseract, `gloss` | Approximate. Sauerbraten: the mean of `specscale` / 2, gloss 32. Tesseract: `specscale` (at most 2) × 0.35, 0.5 or 0.65 and gloss 20, 88 or 128 for its gloss 0, 1 or 2. |
+| `[height]` `texture` | The red of the `z` image; without one, the normal map's alpha | White is the surface. Turned round for a negative `parallaxscale`. |
+| `[height]` `scale` | `parallaxscale`, its first number | Approximate: the depth of black as a part of one repeat, at most 0.25. The second number (a shift outwards) is left out. |
+| `[glow]` | The `g` image, `glowcolor`, `pulseglowcolor`, `pulseglowspeed` | Colours above full brightness go into `strength` (at most 8). |
+| `[render]` `scroll_u`, `scroll_v` | `texscroll` | Repeats per second, turned and mirrored with the texture's rotation. |
+| `[render]` `color` | `texcolor` | A colour brighter than white (Tesseract) is dimmed to it. |
+
+The image commands `mix`, `mad`, `dup`, `grey`, `colorify`, `normal`, `offset`, `rotate` and `reorient` in a map's name
+are run; others are left out and counted. Specular and height maps are written as 8-bit greyscale `.tga`. Environment
+reflections and second images (`decalworld`, `pulseworld`) are not carried, nor are the normal map and shine of a
+see-through texture, which Alpine Faction does not show on see-through faces. The `.atx` is named after the image with
+`_fx` (`wall_fx.atx`), within 31 characters, and never shares its name with an image; slots that come to the same `.atx`
+share one, and all share the images. A texture with none of these keeps naming its `.tga`.
 
 **Side files.** When the group file is written, each texture and mesh is checked against the folder: a file of the
 same name and content is used as it is, and a file of the same name with other content is never written over: the
-new file takes the first free numbered name (`wall_2.tga`, `box_2.v3m`, within 31 characters), and the group file and
-the meshes (a teleporter's `.vfx` too) name it. The report's lines name the files as planned; the report window's list
-of written files has the names used.
+new file takes the first free numbered name (`wall_2.tga`, `box_2.v3m`, within 31 characters), and the group file,
+the meshes (a teleporter's `.vfx` too) and the `.atx` files name it. When the conversion writes an `.atx`, an image and an
+`.atx` of one name count as a clash too, since the game would use the `.atx` for both. The report's lines name the
+files as planned; the report window's list of written files has the names used.
 
 **Level information file.** Beside the group file Cairn writes `<group file name>_info.txt` (UTF-8, CRLF): what the
 map says about itself, for the level properties a group file cannot carry. Its first line, `Cairn level information
@@ -3340,6 +3522,8 @@ set:
 | Water | `.ogz`: `watercolour` (water is a material, so no level). `.cgz`: the header's water level (in cubes and as a Red Faction height in metres), AssaultCube's header water colour (RGBA) and the configs' `watercolour`. |
 | Other map variables / header values | Every other `.ogz` map variable in file order, as stored and not converted; for a `.cgz` the other header values (revision, flags, timestamp, vantage point, embedded configs, unread header extras). |
 | Entities | The map's entities counted by kind. |
+| See-through geometry | `.ogz`, when a face of a cube with the alpha material shows a texture: how many such cubes, how many textures on them are see-through, invisible or opaque, and what was left out. |
+| Material maps and scrolling | `.ogz`, when a texture has any: how many textures name an `.atx`, how many have each kind of map, scrolling or a colour and how closely it is carried, and what was left out. |
 | Conversion | Brushes (air, solid, detail) and the objects placed. |
 
 Sauerbraten maps before version 29 store lighting values in their header instead of map variables; they are listed
@@ -3425,7 +3609,7 @@ frame, else frame 0); only its first part is converted; meshes the game marks do
 normals are computed from the faces (within 60 degrees). AssaultCube and Cube's per-placement texture override is not
 used.
 
-**Also not converted**, and in the report: materials (water, lava, glass, clip, no-clip, game clip, death, alpha, no
+**Also not converted**, and in the report: materials (water, lava, glass, clip, no-clip, game clip, death, no
 global illumination; the cubes keep their shape), a `.cgz`'s water level and tag clips (LC106), and the sky box (LC108
 names it; set the level's sky in the editor).
 
@@ -3491,8 +3675,8 @@ Every conversion ends with a report: the files written, the counts, and each fin
 | LC103 | A Cube engine map: its game, signature and version, title, size in metres and scale (and whether it is the game's), for an `.ogz` the map point at the group file's origin, the brush counts (air, solid, detail; for a `.cgz` the sloped and flat heightfield squares), notes from reading it (versions without a sample map, old forms read approximately), the name of the level information file written beside the group file, and refusals (a map that cannot be read, a bad scale, detail level or name prefix). |
 | LC104 | Cube engine geometry approximated: cubes merged at the detail level, air cubes split for one texture per side, convex and concave cubes as detail brushes, faces of detail brushes the map never shows textured invisible, air boxes cut so no side collects more than 16 corners, corner cubes cut on their diagonal, heightfield slopes, sides with two wall textures, trigger doors and `SEMISOLID` cubes built solid, corner blocks the games draw no floor for and open cubes in the grid's border left solid, brushes placed at the origin. |
 | LC105 | The brush count: above 5,000 (a provisional figure) a warning naming the detail level that would fit (none for a `.cgz`); above 250,000 an error, and nothing is written. |
-| LC106 | Cube engine materials not converted (water, lava, glass, clip and the rest, counted in cubes), a `.cgz`'s water level and tag clips. |
-| LC107 | Cube engine textures: the configs read (a `.cgz`'s embedded one too), not found, and the commands skipped; names found, copied, missing (256 pixels assumed) or unreadable, and textures named by index when there is no install; the name prefix and how many files written beside the group file carry it; the texture, skin and mesh names cut to 31 characters or numbered (old → new, the first 8 and how many more). |
+| LC106 | Cube engine materials: the cubes with the alpha material made into see-through detail brushes; those not converted (water, lava, glass, clip and the rest, counted in cubes), a `.cgz`'s water level and tag clips. |
+| LC107 | Cube engine textures: the configs read (a `.cgz`'s embedded one too), not found, and the commands skipped; names found, copied, missing (256 pixels assumed) or unreadable, and textures named by index when there is no install; the see-through textures carried, invisible or opaque, and what of them is not carried; the material maps and scrolling carried in `.atx` files, not carried, and missing; the name prefix and how many files written beside the group file carry it; the texture, skin and mesh names cut to 31 characters or numbered (old → new, the first 8 and how many more). |
 | LC108 | The Cube engine sky: the map's skybox (not converted) and the number of faces where the map shows the sky, textured `sld_invisible01.tga`. |
 | LC109 | Cube engine objects: what each entity became, exactly or approximately; pickups and their items; light, spot light and jump pad notes; teleporters placed (triggers, events, velocity, the Alpine version they need) and what of them is not carried (sounds, map scripts), teleports without a destination, destinations unused, tags with several destinations, teleporter objects whose origin is inside solid, teleporter models placed (the looping effects) or not placed by reason; map models placed, the meshes written, their sizes, still frames, skins and collision, placements whose origin is inside solid, and those not converted by reason; entities not converted and those the object filter left out. |
 

@@ -268,6 +268,13 @@ public static partial class VppFacts
             sheet.Add("Frames", model.Frames.Count);
             sheet.Add("Animation mode", AtxSchema.AnimationModeLabel(model.Header.EffectiveAnimationMode));
             sheet.Add("Frame time", $"{model.Header.EffectiveFrameTimeMs} ms");
+            if (model.Header.EffectiveRandomStart) sheet.Add("Starts on", "a random frame");
+            if (model.Render.IsPresent) sheet.Add("Render", model.Render.Describe());
+            foreach (var map in model.Maps.Where(m => m.IsPresent))
+            {
+                string section = AtxSchema.TableName(map.Scope);
+                sheet.Add(char.ToUpperInvariant(section[0]) + section[1..], map.Describe());
+            }
         }
         else
         {

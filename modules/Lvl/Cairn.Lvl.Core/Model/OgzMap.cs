@@ -127,7 +127,7 @@ public enum OgzVSlotFields
 /// A virtual slot stored in the map. Face texture indices are indices into this list (extended by the configs). An
 /// unchanged one (<see cref="Changed"/> none) becomes a texture slot's root when the configs run; a changed one is a
 /// variant of the slot its <see cref="Previous"/> chain leads to, overriding the fields in <see cref="Changed"/> with
-/// absolute values. Only the fields that choose the image and its UVs are kept; the rest are flags.
+/// absolute values. The layer and detail fields are not kept, only their flags.
 /// </summary>
 /// <param name="Changed">The fields this slot overrides.</param>
 /// <param name="Previous">The previous slot of its variant chain, or -1.</param>
@@ -139,7 +139,31 @@ public sealed record OgzVSlot(OgzVSlotFields Changed, int Previous, float Scale,
 {
     /// <summary>An unchanged slot.</summary>
     public static OgzVSlot Default { get; } = new(OgzVSlotFields.None, -1, 1, 0, 0, 0);
+
+    /// <summary>How the texture scrolls, in texture repeats per second (0 when not changed; the file stores repeats per millisecond).</summary>
+    public Vector2 Scroll { get; init; }
+
+    /// <summary>The colour the diffuse image is multiplied by (white when not changed).</summary>
+    public Vector3 Color { get; init; } = Vector3.One;
+
+    /// <summary>The opacity both games give the front of an alpha-material cube's face when <c>texalpha</c> does not set one.</summary>
+    public const float DefaultAlphaFront = 0.5f;
+
+    /// <summary>How opaque a face of an alpha-material cube is from the front, 0 to 1 (as stored; <c>texalpha</c>'s first number).</summary>
+    public float AlphaFront { get; init; } = DefaultAlphaFront;
+
+    /// <summary>How opaque such a face is from behind (0, the default: not drawn).</summary>
+    public float AlphaBack { get; init; }
+
+    /// <summary>Tesseract: how much such a face bends what is seen through it (0: not at all).</summary>
+    public float Refraction { get; init; }
+
+    /// <summary>The shader parameters it sets (none when not changed).</summary>
+    public ImmutableArray<CubeShaderParam> Params { get; init; } = [];
 }
+
+/// <summary>A shader parameter of a texture slot: a name and four numbers (<c>setshaderparam</c>).</summary>
+public readonly record struct CubeShaderParam(string Name, Vector4 Value);
 
 /// <summary>A map read from a Sauerbraten or Tesseract <c>.ogz</c> file (geometry, entities and texture slots; lighting skipped).</summary>
 public sealed class OgzMap
@@ -302,8 +326,13 @@ public readonly struct OgzLeaf
     /// <summary>The cube's edge in world units (a power of two, 1 or more).</summary>
     public int Size => 1 << _tree.Scales[Index];
     public OgzLeafKind Kind => _tree.Kinds[Index];
+    /// <summary>The material bit of cubes whose faces are drawn blended over what is behind them (<see cref="IsAlpha"/>).</summary>
+    public const ushort AlphaMaterial = 0x400;
+
     /// <summary>The 16-bit material (volume in bits 2-4, clip in 5-7, flags in 8-15).</summary>
     public ushort Material => _tree.Materials[Index];
+    /// <summary>True for a cube with the alpha material: its faces are see-through, and the faces of ordinary cubes against it are drawn.</summary>
+    public bool IsAlpha => (Material & AlphaMaterial) != 0;
     /// <summary>The 12 edge bytes (all 0 for an empty leaf, all 0x80 for a solid one).</summary>
     public ReadOnlySpan<byte> Edges => _tree.EdgeBytes.AsSpan(12 * Index, 12);
     /// <summary>The texture index (a virtual slot) of face 0 to 5.</summary>

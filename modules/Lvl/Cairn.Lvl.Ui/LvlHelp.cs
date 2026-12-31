@@ -126,6 +126,11 @@ internal static class LvlHelp
              "texture, so RED spends no lightmap on them. An air box is cut in two where a side could gather more corners " +
              "than RED keeps in one face (16), and the group file is centred on the map's geometry, because RED's build also " +
              "leaves holes more than 1,024 m from the origin; the report names the map point at the origin.");
+        Para("See-through cubes of such a map (its alpha material: glass, grilles, waterfalls) become detail brushes of their " +
+             "own, with the walls behind them in place. Their faces name a copy of the texture with _a added, whose alpha " +
+             "channel is how opaque the game draws it. Keep these brushes detail: RED draws a see-through texture on any " +
+             "other brush opaque. Every other wall texture is written without an alpha channel. How opaque a face is from " +
+             "behind and Tesseract's refraction are not carried; the report counts them.");
         Para("In a Cube or AssaultCube map, corner cubes join the air beside them (air brushes of up to eight sides, a " +
              "straight diagonal wall usually one face), and each flat patch of a slope, such as a ramp, is one solid brush. " +
              "Cube's trigger doors are built closed.");
@@ -134,9 +139,16 @@ internal static class LvlHelp
              "Tesseract 0.09375, AssaultCube 0.375 and Cube 0.4375, derived from the player's size; Default scale puts it " +
              "back), for a Sauerbraten or Tesseract map the smallest cube kept (1 keeps every cube; 2 to 16 merge smaller cubes " +
              "into larger ones, for fewer brushes and blockier shapes), whether the textures are copied beside the group file " +
-             "as .tga (on at first), the name prefix (below), and the objects to carry: lights, items and flags, spawn " +
+             "as .tga (on at first), for a Sauerbraten or Tesseract map the material maps and scrolling (below), the name " +
+             "prefix (below), and the objects to carry: lights, items and flags, spawn " +
              "points, jump pads, teleporters and map models. The scale is remembered for each game. A large map at full " +
              "detail takes up to half a minute; Cancel stops it.");
+        Para("Material maps and scrolling (on at first): a texture that has more than an image gets an .atx beside the group " +
+             "file, named after the image with _fx, and its faces name that. It holds the normal, specular, height and glow " +
+             "maps the texture's shader uses, the glow's colour and pulse, the scrolling and the texture's colour, which Alpine " +
+             "Faction 1.6.0 and later shows. Shine and relief are approximate: to change them, open the .atx and edit strength " +
+             "under [specular] or scale under [height]. Environment reflections are not carried. The text file beside the " +
+             "group file counts what was carried and left out.");
         Para("Lights keep their colour and take their radius as range, and are steady lights as the editor places them " +
              "(initially on, shadow casting, not dynamic); player starts become multiplayer respawn points by team; flags " +
              "become capture-the-flag flags; pickups become the nearest Red Faction items; jump pads become push regions " +

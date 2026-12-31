@@ -312,6 +312,32 @@ public sealed class FactsAndAudioTests(ITestOutputHelper output)
         Assert.Throws<AssetFormatException>(() => VppRecoveryManifest.FromJson("{nope"u8));
     }
 
+    [Fact]
+    public void Facts_OfAnAnimatedTexture_ShowTheSettingsItHas()
+    {
+        VppFactSheet Sheet(string text) => VppFacts.Describe(VppEdit.AddBytes(VppPackage.Empty, "a.atx", System.Text.Encoding.UTF8.GetBytes(text), VppClashPolicy.Replace).Package.Items[0]);
+
+        var sheet = Sheet("[header]\nanimation_mode = 4\nrandom_start = true\n\n[render]\nscroll_u = 0.5\n\n[detail]\ntexture = \"n.tga\"\n\n[[frame]]\nfile = \"a.tga\"\n\n[[frame]]\nfile = \"b.tga\"\n");
+        Assert.Equal(("Random", "a random frame"), (sheet["Animation mode"], sheet["Starts on"]));
+        Assert.Equal(("scroll 0.5 across", "n.tga, scale 8, strength 1"), (sheet["Render"], sheet["Detail"]));
+        var plain = Sheet("[[frame]]\nfile = \"a.tga\"\n");
+        Assert.True(plain["Starts on"] is null && plain["Render"] is null && plain["Detail"] is null && plain["Normal"] is null && plain["Specular"] is null);
+
+        var maps = Sheet("[render]\ncolor = \"FF8000\"\n\n[normal]\nenabled = false\n\n[glow]\ntexture = \"g.tga\"\npulse_speed = 1\n\n[specular]\n\n[height]\nscale = 0.1\n\n[[frame]]\nfile = \"a.tga\"\n");
+        Assert.Equal(("tint FF8000", "turned off", "g.tga, strength 1, pulse 1 per second with 000000"), (maps["Render"], maps["Normal"], maps["Glow"]));
+        Assert.Equal(("even shine, strength 1, gloss 20", "ignored, no usable texture"), (maps["Specular"], maps["Height"]));
+    }
+
+    [Fact]
+    public void ImagesOfAnAnimatedTexture_IncludeItsMaps()
+    {
+        const string text = "[header]\nalpha_mask = \"m.tga\"\n\n[normal]\ntexture = \"n.tga\"\nenabled = false\n\n[glow]\ntexture = \"g.tga\"\n\n[specular]\n\n[height]\ntexture = \"h.tga\"\n\n[detail]\ntexture = \"d.tga\"\n\n[[frame]]\nfile = \"a.tga\"\n";
+        var item = VppEdit.AddBytes(VppPackage.Empty, "a.atx", System.Text.Encoding.UTF8.GetBytes(text), VppClashPolicy.Replace).Package.Items[0];
+        var images = Cairn.Vpp.Ps2.Ps2Packfiles.AtxImages(item)!.Value;
+        Assert.Equal(["a.tga"], images.Frames);
+        Assert.Equal(["m.tga", "n.tga", "g.tga", "h.tga", "d.tga"], images.Other);
+    }
+
     private static double ParseSeconds(string text)
     {
         text = text.Trim();

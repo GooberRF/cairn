@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Cairn.Assets;
+using Cairn.Atx.Playback;
 using Cairn.Formats.Imaging;
 
 namespace Cairn.Atx.Ui.Services;
@@ -39,6 +40,17 @@ public sealed record CompositeFrame(BitmapSource? Image, string? Error)
 
     /// <summary>Roughly how much memory this entry holds.</summary>
     internal long Bytes => (long)Width * Height * 4;
+}
+
+/// <summary>The images a file has its surface drawn with, by name; null for each that would show nothing.</summary>
+public sealed record SurfaceMapNames(string? Detail, string? Normal, string? Glow, string? Specular)
+{
+    /// <summary>What a file asks for. Its height map is not among them: seen straight on, it changes nothing.</summary>
+    public static SurfaceMapNames Of(Cairn.Atx.Model.AtxModel? model) => model is null ? new(null, null, null, null) : new(
+        model.Detail.EffectiveStrength > 0 ? model.Detail.EffectiveTexture : null,
+        model.Normal.EffectiveStrength > 0 ? model.Normal.EffectiveTexture : null,
+        model.Glow.EffectiveStrength > 0 ? model.Glow.EffectiveTexture : null,
+        model.Specular.EffectiveStrength > 0 ? model.Specular.EffectiveTexture : null);
 }
 
 /// <summary>
@@ -233,7 +245,41 @@ public sealed class FrameCompositor
         return result;
     }
 
-    private static BitmapSource ToBitmap(BgraImage image)
+    /// <summary>
+    /// The detail texture and the maps of a file, ready to draw. One is null when it is not asked for, not
+    /// found or cannot be read, and the detail texture also when it is too dark for the game to use.
+    /// </summary>
+    public async Task<SurfaceMaps> GetMapsAsync(
+        AssetResolver resolver, SurfaceMapNames names, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        var detail = Load(names.Detail, DetailImage.Create);
+        var normal = Load(names.Normal, MipImage.WithoutAlpha);
+        var glow = Load(names.Glow, MipImage.WithoutAlpha);
+        var specular = Load(names.Specular, MipImage.WithoutAlpha);
+        return new SurfaceMaps(
+            await detail.ConfigureAwait(false), await normal.ConfigureAwait(false),
+            await glow.ConfigureAwait(false), await specular.ConfigureAwait(false));
+
+        async Task<T?> Load<T>(string? name, Func<BgraImage, T?> prepare) where T : class
+        {
+            if (name is null) return null;
+            var request = new CompositeRequest(name, null, EngineFormat.Argb8888, false, false);
+            var frame = await GetAsync(resolver, request, cancellationToken).ConfigureAwait(false);
+            return frame.Image is null ? null : prepare(ToImage(frame.Image));
+        }
+    }
+
+    /// <summary>The pixels of a composited frame.</summary>
+    internal static BgraImage ToImage(BitmapSource bitmap)
+    {
+        var image = new BgraImage(bitmap.PixelWidth, bitmap.PixelHeight);
+        bitmap.CopyPixels(image.Pixels, image.Stride, 0);
+        return image;
+    }
+
+    /// <summary>A frozen bitmap of an image.</summary>
+    internal static BitmapSource ToBitmap(BgraImage image)
     {
         var bitmap = BitmapSource.Create(
             image.Width, image.Height, 96, 96, PixelFormats.Bgra32, null, image.Pixels, image.Stride);

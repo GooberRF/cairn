@@ -52,28 +52,45 @@ public sealed class AtxEditor
 
     private int FrameCount => _map.FrameBlocks.Count;
 
-    // ── Header keys ───────────────────────────────────────────────────────────
+    // ── Keys of the sections that are single tables ───────────────────────────
 
     /// <summary>
     /// Sets a key in <c>[header]</c>, creating the key (and the section) if needed. Setting a key
     /// that is absent to its own default is a no-op — the file already means that.
     /// </summary>
-    public TextEditBatch SetHeaderValue(string key, AtxValue value)
+    public TextEditBatch SetHeaderValue(string key, AtxValue value) =>
+        SetTableValue(AtxKeyScope.Header, key, value);
+
+    /// <summary>
+    /// Sets a key in one of the <see cref="AtxSchema.TableScopes"/>, creating the key and the
+    /// section if needed. A key the schema leaves out at its default is removed when it is set to that, and
+    /// so is the texture of a map when it is set to nothing; see <see cref="RemoveTableKey"/>. An empty batch
+    /// means there was nothing to do, or that the section is not written as a section and has to be converted first.
+    /// </summary>
+    public TextEditBatch SetTableValue(AtxKeyScope scope, string key, AtxValue value)
     {
+        if (!AtxSchema.TableScopes.Contains(scope)) throw new ArgumentOutOfRangeException(nameof(scope));
+        if (AtxSchema.FindKey(scope, key)?.Kind == AtxValueKind.Color) value = value.AsColor();
+        // An empty name is not "no texture": it has the game leave the section out, [specular] included.
+        if (key == AtxSchema.KeyTexture && AtxSchema.MapScopes.Contains(scope) && value is { Kind: AtxValueKind.String, Text: null or "" })
+            return RemoveTableKey(scope, key);
         string label = $"Set {key}";
-        if (_map.HeaderKeys.TryGetValue(key, out var entry))
+        bool isDefault = AtxSchema.IsDefault(scope, key, value);
+        if (_map.TableKeys(scope).TryGetValue(key, out var entry))
         {
-            return ReplaceValue(entry, value, label);
+            return isDefault && AtxSchema.FindKey(scope, key)!.LeftOutAtDefault && OwnsItsLine(entry)
+                ? RemoveTableKey(scope, key)
+                : ReplaceValue(entry, value, label);
         }
-        if (IsSchemaDefault(key, value)) return TextEditBatch.Empty;
+        if (isDefault || _map.MisshapenTables.Contains(scope)) return TextEditBatch.Empty;
 
         string line = $"{key} = {value.ToToml()}{_eol}";
-        var header = _map.HeaderBlock;
-        if (header is null) return CreateHeaderWith(line, label);
-        // A header expressed as dotted keys or an inline table cannot take a new plain key line;
+        var table = _map.TableBlock(scope);
+        if (table is null) return CreateTableWith(scope, line, label);
+        // A section expressed as dotted keys or an inline table cannot take a new plain key line;
         // the UI offers "Convert to standard layout" for those files instead.
-        if (!IsRealHeaderTable(header)) return TextEditBatch.Empty;
-        return Batch(label, InsertLine(HeaderKeyInsertOffset(key, header), line));
+        if (!IsRealTable(table)) return TextEditBatch.Empty;
+        return Batch(label, InsertLine(TableKeyInsertOffset(scope, key, table), line));
     }
 
     /// <summary>
@@ -82,54 +99,126 @@ public sealed class AtxEditor
     private TextEdit InsertLine(int offset, string line) =>
         TextEdit.Insert(offset, NeedsLeadingBreak(offset) ? _eol + line : line);
 
-    private bool IsRealHeaderTable(AtxBlock header)
+    private bool IsRealTable(AtxBlock table)
     {
-        string decl = header.DeclarationSpan.GetText(_text).TrimStart();
+        string decl = table.DeclarationSpan.GetText(_text).TrimStart();
         return decl.StartsWith('[') && !decl.StartsWith("[[", StringComparison.Ordinal);
     }
 
     /// <summary>Removes a key from <c>[header]</c>, which restores the game's default for it.</summary>
-    public TextEditBatch RemoveHeaderKey(string key)
+    public TextEditBatch RemoveHeaderKey(string key) => RemoveTableKey(AtxKeyScope.Header, key);
+
+    /// <summary>
+    /// Removes a key from one of the <see cref="AtxSchema.TableScopes"/>, which restores the game's
+    /// default for it. A section left with nothing in it goes too; one that still holds another key, one the
+    /// format does not define included, or a comment stays. <c>[header]</c> always stays, and so does
+    /// <c>[specular]</c>, which means something with nothing in it: see <see cref="RemoveTable"/>.
+    /// </summary>
+    public TextEditBatch RemoveTableKey(AtxKeyScope scope, string key)
     {
-        if (!_map.HeaderKeys.TryGetValue(key, out var entry)) return TextEditBatch.Empty;
+        if (!_map.TableKeys(scope).TryGetValue(key, out var entry)) return TextEditBatch.Empty;
         // Removing means deleting the key's whole line, which is only the key's own text when it
         // actually has a line to itself. In a header written as an inline table the "line" is the
         // entire `header = { ... }`, so deleting it would take every other setting with it — and
         // in a dotted-key header the deletion is fine but a member of a shared line is not. The UI
         // offers "Convert to standard layout" for those files; until then this is a no-op.
         if (!OwnsItsLine(entry)) return TextEditBatch.Empty;
-        return Batch($"Remove {key}", TextEdit.Delete(entry.LineSpan));
+        var span = scope is not (AtxKeyScope.Header or AtxKeyScope.Specular) && WholeTableOf(scope, entry) is { } table
+            ? table : entry.LineSpan;
+        return Batch($"Remove {key}", TextEdit.Delete(span));
     }
 
-    private bool IsSchemaDefault(string key, AtxValue value) => key switch
+    /// <summary>
+    /// Writes a section with nothing in it, which for <c>[specular]</c> turns even shine on. An empty batch
+    /// means the file has the section already, or uses its name for something else.
+    /// </summary>
+    public TextEditBatch AddTable(AtxKeyScope scope)
     {
-        AtxSchema.KeyFrameTime => value.Kind == AtxValueKind.Integer
-            && value.Number == AtxSchema.DefaultFrameTimeMs,
-        AtxSchema.KeyInitiallyOn => value.Kind == AtxValueKind.Boolean
-            && value.Flag == AtxSchema.DefaultInitiallyOn,
-        AtxSchema.KeyAnimationMode => value.Kind == AtxValueKind.Integer
-            && value.Number == (int)AtxSchema.DefaultAnimationMode,
-        _ => false,
-    };
+        if (!AtxSchema.TableScopes.Contains(scope)) throw new ArgumentOutOfRangeException(nameof(scope));
+        return _map.TableBlock(scope) is not null || _map.MisshapenTables.Contains(scope)
+            ? TextEditBatch.Empty
+            : CreateTableWith(scope, string.Empty, $"Add {AtxSchema.SectionText(scope)}");
+    }
 
-    private TextEditBatch CreateHeaderWith(string keyLine, string label)
+    /// <summary>
+    /// Removes a section with everything in it, the comments directly above it included. An empty batch means
+    /// there is none, or that it is not written as a section and has to be converted first.
+    /// </summary>
+    public TextEditBatch RemoveTable(AtxKeyScope scope) =>
+        _map.TableBlock(scope) is { } block && IsRealTable(block)
+            ? Batch($"Remove {AtxSchema.SectionText(scope)}", TextEdit.Delete(RemovableSpan(block, Math.Max(0, _map.Preamble.End))))
+            : TextEditBatch.Empty;
+
+    /// <summary>
+    /// The span of a section that holds nothing but <paramref name="entry"/>, or null when something
+    /// else in it has to stay.
+    /// </summary>
+    private TextSpan? WholeTableOf(AtxKeyScope scope, AtxKeyEntry entry)
     {
-        int offset = _map.Blocks.Count > 0 ? _map.Blocks[0].Span.Start : _text.Length;
+        if (_map.TableBlock(scope) is not { } block || !IsRealTable(block) || DeclarationComment(block).Length > 0) return null;
+        int declLine = _lines.LineOf(block.DeclarationSpan.Start);
+        int last = _lines.LineOf(Math.Max(block.Span.Start, block.ContentSpan.End - 1));
+        for (int l = _lines.LineOf(block.Span.Start); l <= last; l++)
+        {
+            int start = _lines.LineStart(l);
+            bool ofTheKey = start >= entry.LineSpan.Start && start < entry.LineSpan.End;
+            if (l != declLine && !ofTheKey && !_lines.IsBlank(l)) return null;
+        }
+        return RemovableSpan(block, Math.Max(0, _map.Preamble.End));
+    }
+
+    /// <summary>
+    /// Writes a new section with one key in it, or none: in the order of <see cref="AtxSchema.TableScopes"/>
+    /// among the ones that are there, and above the frames.
+    /// </summary>
+    private TextEditBatch CreateTableWith(AtxKeyScope scope, string keyLine, string label)
+    {
+        // Keys written above the first section belong to no section, and would belong to a new one put
+        // in front of them. `frame = [...]` is such a key, and the game would no longer find the frames.
+        var sections = _map.Blocks.SkipWhile(b => !IsSection(b)).ToList();
+        int limit = sections.FirstOrDefault(b => b.Kind == AtxBlockKind.Frame)?.Span.Start ?? _text.Length;
+        int offset = limit;
+        if (scope == AtxKeyScope.Header)
+        {
+            offset = sections.Count > 0 ? sections[0].Span.Start : _text.Length;
+        }
+        else
+        {
+            int place = TablePlace(scope)!.Value;
+            var before = sections.LastOrDefault(b => b.Span.End <= limit && TablePlace(SyntaxMap.ScopeOf(b.Kind)) < place);
+            if (before is not null) offset = before.Span.End;
+            else if (sections.FirstOrDefault(b => IsSection(b) && TablePlace(SyntaxMap.ScopeOf(b.Kind)) > place) is { } after)
+                offset = Math.Min(limit, after.Span.Start);
+        }
+
         string prefix = NeedsLeadingBreak(offset) ? _eol : string.Empty;
+        // At the end of the file the section gets a blank line above it, which it otherwise has below.
+        if (scope != AtxKeyScope.Header && offset >= _text.Length && offset > ContentStart
+            && !_lines.IsBlank(_lines.LineOf(offset - 1))) prefix += _eol;
         string suffix = offset < _text.Length ? _eol : string.Empty;
-        string insert = $"{prefix}[{AtxSchema.HeaderTable}]{_eol}{keyLine}{suffix}";
-        return Batch(label, TextEdit.Insert(offset, insert));
+        return Batch(label, TextEdit.Insert(offset, $"{prefix}[{AtxSchema.TableName(scope)}]{_eol}{keyLine}{suffix}"));
     }
 
-    private int HeaderKeyInsertOffset(string key, AtxBlock header)
+    /// <summary>Where a section comes among the single ones, or null when it is not one of them.</summary>
+    private static int? TablePlace(AtxKeyScope? scope)
     {
-        int order = AtxSchema.KeyOrder(AtxKeyScope.Header, key);
-        var present = AtxSchema.HeaderKeys
-            .Where(k => _map.HeaderKeys.ContainsKey(k.Name))
-            .Select(k => (k.Order, Entry: _map.HeaderKeys[k.Name]))
+        for (int i = 0; i < AtxSchema.TableScopes.Count; i++)
+        {
+            if (AtxSchema.TableScopes[i] == scope) return i;
+        }
+        return null;
+    }
+
+    private int TableKeyInsertOffset(AtxKeyScope scope, string key, AtxBlock table)
+    {
+        int order = AtxSchema.KeyOrder(scope, key);
+        var keys = _map.TableKeys(scope);
+        var present = AtxSchema.KeysOf(scope)
+            .Where(k => keys.ContainsKey(k.Name))
+            .Select(k => (k.Order, Entry: keys[k.Name]))
             .ToList();
 
-        int declLine = _lines.LineOf(header.DeclarationSpan.Start);
+        int declLine = _lines.LineOf(table.DeclarationSpan.Start);
         var after = present.Where(p => p.Order < order).OrderBy(p => p.Order).LastOrDefault();
         var before = present.Where(p => p.Order > order).OrderBy(p => p.Order).FirstOrDefault();
 
@@ -258,20 +347,22 @@ public sealed class AtxEditor
         int floor = Math.Max(0, _map.Preamble.End);
         foreach (int i in picked)
         {
-            var span = _map.FrameBlocks[i].Span;
-            // The blank line that separates a block from the one above belongs to the block above,
-            // so removing the block that ends the file would leave that separator dangling at the
-            // end — and adding and removing a frame repeatedly would pile them up. Take it with the
-            // block. Only blank lines go, never a comment the designer wrote.
-            if (span.End >= _text.Length)
-            {
-                span = TextSpan.FromBounds(BlankLineRunStart(span.Start, floor), span.End);
-            }
+            var span = RemovableSpan(_map.FrameBlocks[i], floor);
             edits.Add(TextEdit.Delete(span));
             floor = span.End;
         }
         return new TextEditBatch(edits, picked.Count == 1 ? "Remove frame" : "Remove frames");
     }
+
+    /// <summary>
+    /// What to delete to take a whole block out. The blank line that separates a block from the one
+    /// above belongs to the block above, so removing the block that ends the file would leave that
+    /// separator dangling at the end — and adding and removing one repeatedly would pile them up. Take
+    /// it with the block. Only blank lines go, never a comment the designer wrote.
+    /// </summary>
+    private TextSpan RemovableSpan(AtxBlock block, int floor) => block.Span.End >= _text.Length
+        ? TextSpan.FromBounds(BlankLineRunStart(block.Span.Start, floor), block.Span.End)
+        : block.Span;
 
     /// <summary>
     /// Walks back from <paramref name="offset"/> over whole blank lines, stopping at the first line
@@ -408,44 +499,17 @@ public sealed class AtxEditor
             sb.Append(LineEndings.Normalize(preamble, _map.LineEnding)).Append(_eol).Append(_eol);
         }
 
-        if (model.Header.IsPresent)
+        // A key that belongs to no section has to stay above the first one: anywhere below, it would
+        // become a setting of the section it lands in.
+        int beforeKeys = sb.Length;
+        foreach (var block in _map.Blocks)
         {
-            var headerBlock = _map.HeaderBlock;
-            int bound = headerBlock is null ? 0 : _lines.LineOf(headerBlock.DeclarationSpan.Start) + 1;
-            // Comment lines attached directly above the header travel with it, exactly as a frame
-            // block's attached comments do. Without this they would be dropped, because they belong
-            // to the header block rather than to the file's preamble.
-            if (headerBlock is not null)
-            {
-                int declLine = _lines.LineOf(headerBlock.DeclarationSpan.Start);
-                int startLine = _lines.LineOf(headerBlock.Span.Start);
-                for (int l = startLine; l < declLine; l++)
-                {
-                    sb.Append(_lines.GetContentLine(l).TrimEnd()).Append(_eol);
-                    taken[l] = true;
-                }
-                taken[declLine] = true;
-            }
-            sb.Append('[').Append(AtxSchema.HeaderTable).Append(']')
-              .Append(headerBlock is not null && IsRealHeaderTable(headerBlock)
-                  ? DeclarationComment(headerBlock) : string.Empty)
-              .Append(_eol);
-            foreach (var key in AtxSchema.HeaderKeys)
-            {
-                if (!_map.HeaderKeys.TryGetValue(key.Name, out var entry)) continue;
-                AppendKeyWithComments(sb, entry, bound, taken);
-            }
-            foreach (var unknown in model.Header.UnknownKeys)
-            {
-                if (_map.HeaderKeys.TryGetValue(unknown.Name, out var entry))
-                    AppendKeyWithComments(sb, entry, bound, taken);
-            }
-            foreach (var block in _map.Blocks)
-            {
-                if (block.Kind == AtxBlockKind.Header) AppendLeftoverLines(sb, block, taken);
-            }
-            sb.Append(_eol);
+            if (IsLooseKey(block)) AppendLeftoverLines(sb, block, taken);
         }
+        if (sb.Length > beforeKeys) sb.Append(_eol);
+
+        foreach (var scope in AtxSchema.TableScopes)
+            AppendTable(sb, scope, model.Table(scope).IsPresent, model.Table(scope).UnknownKeys, taken);
 
         for (int i = 0; i < model.Frames.Count; i++)
         {
@@ -479,6 +543,14 @@ public sealed class AtxEditor
                       .Append(TomlText.QuoteBasicString(file)).Append(_eol);
                 }
             }
+            // A frame out of a list has no lines of its own that the leftover pass could find.
+            if (block is null && keys is not null)
+            {
+                foreach (var unknown in model.Frames[i].UnknownKeys)
+                {
+                    if (keys.TryGetValue(unknown.Name, out var entry)) AppendKeyWithComments(sb, entry, keyBound, taken);
+                }
+            }
             if (block is not null) AppendLeftoverLines(sb, block, taken);
             if (i + 1 < model.Frames.Count) sb.Append(_eol);
         }
@@ -490,7 +562,8 @@ public sealed class AtxEditor
         {
             if (block.Kind != AtxBlockKind.Other) continue;
             int before = sb.Length;
-            AppendLeftoverLines(sb, block, taken);
+            if (IsFrameArray(block) && _map.FrameArrayReadWhole) AppendComments(sb, block);
+            else AppendLeftoverLines(sb, block, taken);
             if (sb.Length > before) sb.Insert(before, _eol);
         }
 
@@ -498,6 +571,63 @@ public sealed class AtxEditor
         if (!EndsWithBreak(result) && result.Length > 0) result += _eol;
         if (string.Equals(result, _text, StringComparison.Ordinal)) return TextEditBatch.Empty;
         return Batch("Convert to standard layout", TextEdit.Replace(new TextSpan(0, _text.Length), result));
+    }
+
+    /// <summary>
+    /// Whether a block is a key written above the first section that has no place in a section: one the
+    /// format does not define, or a section's name with a plain value, such as <c>render = 3</c>.
+    /// </summary>
+    private bool IsLooseKey(AtxBlock block) =>
+        block.Kind == AtxBlockKind.Other && !IsSection(block) && !IsFrameArray(block);
+
+    /// <summary>Whether a block starts with a bracketed name, as opposed to a top-level key.</summary>
+    private bool IsSection(AtxBlock block) => block.DeclarationSpan.GetText(_text).TrimStart().StartsWith('[');
+
+    /// <summary>Whether a block is the <c>frame = [...]</c> form of the frame list.</summary>
+    private bool IsFrameArray(AtxBlock block) =>
+        _map.FrameArrayKey is { } key && block.DeclarationSpan.Start <= key.Start && key.Start < block.Span.End;
+
+    /// <summary>
+    /// Writes one of the single sections in the standard layout, when the file has it: its settings in
+    /// the format's order, then the ones the format does not define, then whatever else was in it.
+    /// </summary>
+    private void AppendTable(
+        System.Text.StringBuilder sb, AtxKeyScope scope, bool isPresent, IReadOnlyList<UnknownKey> unknownKeys, bool[] taken)
+    {
+        if (!isPresent) return;
+        var table = _map.TableBlock(scope);
+        var keys = _map.TableKeys(scope);
+        int bound = table is null ? 0 : _lines.LineOf(table.DeclarationSpan.Start) + 1;
+        // Comment lines attached directly above the section travel with it, exactly as a frame
+        // block's attached comments do. Without this they would be dropped, because they belong
+        // to the section's block rather than to the file's preamble.
+        if (table is not null)
+        {
+            int declLine = _lines.LineOf(table.DeclarationSpan.Start);
+            int startLine = _lines.LineOf(table.Span.Start);
+            for (int l = startLine; l < declLine; l++)
+            {
+                sb.Append(_lines.GetContentLine(l).TrimEnd()).Append(_eol);
+                taken[l] = true;
+            }
+            taken[declLine] = true;
+        }
+        sb.Append('[').Append(AtxSchema.TableName(scope)).Append(']')
+          .Append(table is not null && IsRealTable(table) ? DeclarationComment(table) : string.Empty)
+          .Append(_eol);
+        foreach (var key in AtxSchema.KeysOf(scope))
+        {
+            if (keys.TryGetValue(key.Name, out var entry)) AppendKeyWithComments(sb, entry, bound, taken);
+        }
+        foreach (var unknown in unknownKeys)
+        {
+            if (keys.TryGetValue(unknown.Name, out var entry)) AppendKeyWithComments(sb, entry, bound, taken);
+        }
+        foreach (var block in _map.Blocks)
+        {
+            if (block.Kind == table?.Kind) AppendLeftoverLines(sb, block, taken);
+        }
+        sb.Append(_eol);
     }
 
     private void AppendKeyWithComments(
@@ -508,7 +638,7 @@ public sealed class AtxEditor
             // A member of an inline table: its line carries every other setting in the braces too,
             // so only the value itself can come across — there is no comment that belongs to it
             // alone, and no line to take.
-            sb.Append(entry.Key).Append(" = ");
+            sb.Append(entry.KeySpan.GetText(_text)).Append(" = ");
             AppendSpanAsLine(sb, entry.ValueSpan);
             return;
         }
@@ -555,6 +685,20 @@ public sealed class AtxEditor
             // a multi-line value is never blank, so this cannot cut a string in half.
             if (_lines.IsBlank(l)) continue;
             sb.Append(_lines.GetContentLine(l).TrimEnd()).Append(_eol);
+        }
+    }
+
+    /// <summary>
+    /// Appends only the comments of <paramref name="block"/>: for the list of frames, which the rewrite
+    /// has turned into sections.
+    /// </summary>
+    private void AppendComments(System.Text.StringBuilder sb, AtxBlock block)
+    {
+        int last = _lines.LineOf(Math.Max(block.Span.Start, block.ContentSpan.End - 1));
+        for (int l = _lines.LineOf(block.Span.Start); l <= last; l++)
+        {
+            string line = _lines.GetContentLine(l);
+            if (CommentStart(line) is >= 0 and var at) sb.Append(line[at..].TrimEnd()).Append(_eol);
         }
     }
 

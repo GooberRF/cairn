@@ -181,8 +181,11 @@ internal static class LevelConversions
         if (!grid)
             options.Integer("detailLevel", $"The smallest cube kept, in map units: {string.Join(", ", CubeConvertOptions.DetailLevels)}. Higher values give fewer brushes and blockier shapes.", CubeConvertOptions.DetailLevels[0], CubeConvertOptions.DetailLevels[^1],
                 o => o.Cube.DetailLevel, (o, v) => o with { Cube = o.Cube with { DetailLevel = v!.Value } });
+        options.Boolean("copyTextures", "Write each texture the map uses beside the group file, as the .tga its faces name.", o => o.Cube.CopyTextures, (o, v) => o with { Cube = o.Cube with { CopyTextures = v } });
+        // the older games' textures are images only
+        if (!grid)
+            options.Boolean("materialMaps", "Write an .atx for each texture that has more than an image (normal, specular, height and glow maps, scrolling, a colour), shown by Alpine Faction 1.6.0 and later. Needs copyTextures.", o => o.Cube.MaterialMaps, (o, v) => o with { Cube = o.Cube with { MaterialMaps = v } });
         return options
-            .Boolean("copyTextures", "Write each texture the map uses beside the group file, as the .tga its faces name.", o => o.Cube.CopyTextures, (o, v) => o with { Cube = o.Cube with { CopyTextures = v } })
             .Text("namePrefix", $"Put before the name of each texture, skin and mesh written: up to {CubeConvertOptions.MaxNamePrefixLength} letters, digits, _ or -; empty for none.", o => o.Cube.NamePrefix, (o, v) => o with { Cube = o.Cube with { NamePrefix = v! } })
             .Choices("objects", "The kinds of objects to carry.", o => CubeObjectChoices.Of(o.Cube.Objects, game), (o, v) => o with { Cube = o.Cube with { Objects = CubeObjectChoices.With(o.Cube.Objects, v, game) } },
                 except: [.. Enum.GetValues<CubeObjectKinds>().Where(k => !kinds.Contains(k))]);

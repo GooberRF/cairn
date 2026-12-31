@@ -34,7 +34,8 @@ public sealed record ModeOption(AtxAnimationMode Mode, string Label, string Desc
 }
 
 /// <summary>
-/// The Texture settings panel: the six <c>[header]</c> keys. Every setter turns into an
+/// The Texture settings panel: the <c>[header]</c> keys, then <c>[render]</c> and the map sections as groups
+/// (<see cref="TableFieldViewModel"/>). Every setter turns into an
 /// <see cref="AtxEditor"/> operation on the document text — nothing here holds state of its own, and
 /// <see cref="Refresh"/> pushes the model back into the controls with change handlers suppressed so
 /// the two directions can never chase each other.
@@ -85,6 +86,63 @@ public sealed class HeaderViewModel : ObservableObject
         LocateAlphaMaskCommand = new RelayCommand(
             _document.LocateAlphaMask, () => IsAlphaMaskMissing && _document.CanEditValues);
         SearchFoldersCommand = new RelayCommand(_document.OpenSearchSettings);
+
+        RandomStart = new SwitchFieldViewModel(this, AtxKeyScope.Header, AtxSchema.KeyRandomStart,
+            "First frame", "Pick at random", m => m.Header.EffectiveRandomStart, RandomStartNote);
+        Rendering = new FieldGroupViewModel("Rendering", AtxKeyScope.Render,
+        [
+            new ChoiceFieldViewModel(this, AtxKeyScope.Render, AtxSchema.KeyWrapU, "Wrap across", m => (int)m.Render.EffectiveWrapU),
+            new ChoiceFieldViewModel(this, AtxKeyScope.Render, AtxSchema.KeyWrapV, "Wrap down", m => (int)m.Render.EffectiveWrapV),
+            new ChoiceFieldViewModel(this, AtxKeyScope.Render, AtxSchema.KeyFilter, "Filter", m => (int)m.Render.EffectiveFilter),
+            new NumberFieldViewModel(this, AtxKeyScope.Render, AtxSchema.KeyScrollU, "Scroll left", 0.05, "tiles/s", m => m.Render.EffectiveScrollU),
+            new NumberFieldViewModel(this, AtxKeyScope.Render, AtxSchema.KeyScrollV, "Scroll up", 0.05, "tiles/s", m => m.Render.EffectiveScrollV),
+            new NumberFieldViewModel(this, AtxKeyScope.Render, AtxSchema.KeySelfIllumination, "Self-illum.", 0.05, "0 to 1", m => m.Render.EffectiveSelfIllumination),
+            new NumberFieldViewModel(this, AtxKeyScope.Render, AtxSchema.KeyAlphaTest, "Alpha cutoff", 0.05, "0 to 1", m => m.Render.EffectiveAlphaTest),
+            new ColorFieldViewModel(this, AtxKeyScope.Render, AtxSchema.KeyColor, "Tint", m => m.Render.EffectiveColor),
+        ], m => m.Render.Describe());
+        MapGroups = [.. AtxSchema.MapScopes.Select(MapGroup)];
+    }
+
+    /// <summary>The group of one section that names an image: the image, its settings and the switch that turns it off.</summary>
+    private FieldGroupViewModel MapGroup(AtxKeyScope scope)
+    {
+        IEnumerable<TableFieldViewModel> settings = scope switch
+        {
+            AtxKeyScope.Normal => [Strength(m => m.Normal.EffectiveStrength)],
+            AtxKeyScope.Glow =>
+            [
+                Strength(m => m.Glow.EffectiveStrength),
+                new ColorFieldViewModel(this, scope, AtxSchema.KeyColor, "Colour", m => m.Glow.EffectiveColor),
+                new NumberFieldViewModel(this, scope, AtxSchema.KeyPulseSpeed, "Pulse speed", 0.1, "cycles/s", m => m.Glow.EffectivePulseSpeed),
+                new ColorFieldViewModel(this, scope, AtxSchema.KeyPulseColor, "Pulse colour", m => m.Glow.EffectivePulseColor),
+            ],
+            AtxKeyScope.Specular =>
+            [
+                Strength(m => m.Specular.EffectiveStrength),
+                new NumberFieldViewModel(this, scope, AtxSchema.KeyGloss, "Gloss", 1, "1 to 128", m => m.Specular.EffectiveGloss),
+            ],
+            AtxKeyScope.Height => [new NumberFieldViewModel(this, scope, AtxSchema.KeyScale, "Depth", 0.005, "0 to 0.25", m => m.Height.EffectiveScale)],
+            _ =>
+            [
+                new NumberFieldViewModel(this, scope, AtxSchema.KeyScale, "Scale", 1, "times", m => m.Detail.EffectiveScale),
+                Strength(m => m.Detail.EffectiveStrength),
+            ],
+        };
+        string section = AtxSchema.SectionText(scope);
+        // Without their section these two get what the game adds by itself, which the switch turns off too.
+        bool alwaysRelevant = scope is AtxKeyScope.Normal or AtxKeyScope.Detail;
+        var enabled = new SwitchFieldViewModel(this, scope, AtxSchema.KeyEnabled, "In use", "Enabled", m => MapOf(m).EffectiveEnabled,
+            m => alwaysRelevant || MapOf(m).IsPresent ? (true, null) : (false, $"There is no {section} section to turn off."));
+        bool isSpecular = scope == AtxKeyScope.Specular;
+        return new FieldGroupViewModel(
+            isSpecular ? "Specular highlights" : AtxSchema.FindKey(scope, AtxSchema.KeyTexture)!.Label, scope,
+            [new MapTextureFieldViewModel(this, _document, scope), .. settings, enabled], m => MapOf(m).Describe(),
+            scope == AtxKeyScope.Height ? "The preview does not draw it: the depth only shows at an angle." : null,
+            isSpecular ? on => Apply(e => on ? e.AddTable(scope) : e.RemoveTable(scope)) : null);
+
+        NumberFieldViewModel Strength(Func<Cairn.Atx.Model.AtxModel, double> read) =>
+            new(this, scope, AtxSchema.KeyStrength, "Strength", 0.05, "0 to 8", read);
+        Cairn.Atx.Model.AtxMap MapOf(Cairn.Atx.Model.AtxModel model) => model.Maps.First(m => m.Scope == scope);
     }
 
     /// <summary>The five formats plus "keep source format".</summary>
@@ -93,7 +151,7 @@ public sealed class HeaderViewModel : ObservableObject
     /// <summary>The ten materials plus "not set".</summary>
     public IReadOnlyList<TokenOption> MaterialOptions { get; }
 
-    /// <summary>The four animation modes, in order.</summary>
+    /// <summary>The animation modes, in order.</summary>
     public IReadOnlyList<ModeOption> ModeOptions { get; }
 
     /// <summary>True when the header can be edited at all (the TOML parses).</summary>
@@ -352,6 +410,33 @@ public sealed class HeaderViewModel : ObservableObject
     /// <summary>Severity of the material diagnostic.</summary>
     public DiagnosticSeverity? MaterialSeverity => DiagnosticSeverityFor(AtxSchema.KeyMaterial);
 
+    // ── Random start, [render] and the maps ───────────────────────────────────
+
+    /// <summary>Whether the texture starts on a random frame.</summary>
+    public SwitchFieldViewModel RandomStart { get; }
+
+    /// <summary>The <c>[render]</c> section.</summary>
+    public FieldGroupViewModel Rendering { get; }
+
+    /// <summary>The sections that name one more image, in the order of <see cref="AtxSchema.MapScopes"/>.</summary>
+    public IReadOnlyList<FieldGroupViewModel> MapGroups { get; }
+
+    /// <summary>What a random start does in the file's mode, and whether it does anything.</summary>
+    private static (bool Relevant, string? Note) RandomStartNote(Cairn.Atx.Model.AtxModel model)
+    {
+        var mode = model.Header.EffectiveAnimationMode;
+        if (mode == AtxAnimationMode.PlayOnce)
+            return (false, "Play Once always starts at the first frame, so this setting has no effect.");
+        if (model.Frames.Count == 1) return (true, "With a single frame there is nothing to pick from.");
+        return (true, mode switch
+        {
+            AtxAnimationMode.Static => "The texture keeps the picked frame, so it can look different each time a level loads.",
+            AtxAnimationMode.PingPong => "The animation goes on forward from the picked frame, or backward from the last one.",
+            AtxAnimationMode.Random => "Only the first frame depends on this; the ones after it are random either way.",
+            _ => "The animation goes on from the picked frame.",
+        });
+    }
+
     // ── Refresh ───────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -408,6 +493,10 @@ public sealed class HeaderViewModel : ObservableObject
         BrowseAlphaMaskFromVppCommand.RaiseCanExecuteChanged();
         LocateAlphaMaskCommand.RaiseCanExecuteChanged();
         LoadMaskThumbnail();
+
+        RandomStart.Refresh(_document.Parse);
+        Rendering.Refresh(_document.Parse);
+        foreach (var group in MapGroups) group.Refresh(_document.Parse);
     }
 
     /// <summary>Starts a coalesced undo group for a wheel or arrow-key stepping gesture.</summary>
@@ -417,6 +506,12 @@ public sealed class HeaderViewModel : ObservableObject
     public void EndStepping() => _document.EndInteraction();
 
     private void RemoveKey(string key) => Apply(e => e.RemoveHeaderKey(key));
+
+    /// <summary>Takes a key out of its section, and the section with its last key.</summary>
+    internal void RemoveKey(AtxKeyScope scope, string key) => Apply(e => e.RemoveTableKey(scope, key));
+
+    /// <summary>Writes a key into its section, or takes it out when the value is what the game uses anyway.</summary>
+    internal void SetKey(AtxKeyScope scope, string key, AtxValue value) => Apply(e => e.SetTableValue(scope, key, value));
 
     /// <summary>
     /// Applies a header edit, and pushes the file's real values back into the controls when the
@@ -449,9 +544,9 @@ public sealed class HeaderViewModel : ObservableObject
         AlphaMask = System.IO.Path.GetFileName(chosen);
     }
 
-    /// <summary>The worst diagnostic on a header key, or null when the field is clean.</summary>
-    private Diagnostic? DiagnosticFor(string key) => _document.Diagnostics
-        .Where(d => d.FrameIndex is null && d.Key == key)
+    /// <summary>The worst diagnostic on a key outside the frames, or null when the field is clean.</summary>
+    internal Diagnostic? DiagnosticFor(string key, AtxKeyScope scope = AtxKeyScope.Header) => _document.Diagnostics
+        .Where(d => d.FrameIndex is null && d.Scope == scope && d.Key == key)
         .OrderByDescending(d => d.Severity)
         .FirstOrDefault();
 
@@ -460,20 +555,30 @@ public sealed class HeaderViewModel : ObservableObject
     private DiagnosticSeverity? DiagnosticSeverityFor(string key) => DiagnosticFor(key)?.Severity;
 
     /// <summary>Joins the selected option's description to the key's own documentation.</summary>
-    private static string Help(string description, string keyTooltip) =>
+    internal static string Help(string description, string keyTooltip) =>
         description.Length == 0 ? keyTooltip
         : keyTooltip.Length == 0 ? description
         : description + "\n\n" + keyTooltip;
 
     /// <summary>Builds a control tooltip out of the schema's own documentation.</summary>
-    private static string Tooltip(AtxKeyScope scope, string key)
+    internal static string Tooltip(AtxKeyScope scope, string key) =>
+        AtxSchema.FindKey(scope, key) is { } info ? string.Join("\n\n", Documentation(info)) : string.Empty;
+
+    /// <summary>What the schema says about a key, in paragraphs, for its tooltip and for the source editor.</summary>
+    internal static IReadOnlyList<string> Documentation(AtxKeyInfo info)
     {
-        var info = AtxSchema.FindKey(scope, key);
-        if (info is null) return string.Empty;
         var parts = new List<string> { info.Summary, info.Details };
+        if (RangeText(info) is { } range) parts.Add(range);
         if (info.DefaultText is { Length: > 0 } d) parts.Add($"Default: {d}.");
         if (info.RuntimeEvent is { Length: > 0 } e) parts.Add($"Level event: {e}.");
-        return string.Join("\n\n", parts);
+        if (info.AlpineSince is { } since) parts.Add(AtxSchema.AlpineNote(since) + ".");
+        return parts;
     }
+
+    /// <summary>"From -100 to 100.", for a number key with both limits, or null.</summary>
+    internal static string? RangeText(AtxKeyInfo info) =>
+        info is { Kind: AtxValueKind.Number, Minimum: { } low, Maximum: { } high }
+            ? $"From {TomlText.Number(low)} to {TomlText.Number(high)}."
+            : null;
 }
 

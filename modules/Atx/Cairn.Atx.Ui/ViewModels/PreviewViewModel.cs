@@ -67,15 +67,24 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
     private double _zoom;
     private PreviewModeOverride _modeOverride = PreviewModeOverride.FollowFile;
     private bool _simulateFormat;
-    private bool _tile;
+    private bool? _tile;
     private bool _alphaOnly;
+    private Random? _random;
+    private double _scrollSeconds;
+    private double _light = 100;
+    private double _lightU = SurfaceSettings.DefaultLightU;
+    private double _lightV = SurfaceSettings.DefaultLightV;
+    private bool _showDetail = true;
+    private SurfaceMapNames _mapNames = SurfaceMapNames.Of(null);
+    private SurfaceMaps _maps = SurfaceMaps.None;
     private bool _disposed;
 
     internal PreviewViewModel(DocumentViewModel document)
     {
         _document = document ?? throw new ArgumentNullException(nameof(document));
 
-        FirstCommand = new RelayCommand(() => Seek(0, pause: true), () => FrameCount > 0);
+        RestartCommand = new RelayCommand(Restart, () => FrameCount > 0);
+        FirstCommand = new RelayCommand(() => { SetScrollSeconds(0); Seek(0, pause: true); }, () => FrameCount > 0);
         PreviousCommand = new RelayCommand(() => Step(-1), () => FrameCount > 0);
         PlayPauseCommand = new RelayCommand(TogglePlay, () => FrameCount > 0);
         NextCommand = new RelayCommand(() => Step(+1), () => FrameCount > 0);
@@ -85,6 +94,8 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
             ModeOverride = PreviewModeOverride.ForceLoop;
             Play();
         });
+        ResetLightCommand = new RelayCommand(
+            () => MoveLight(SurfaceSettings.DefaultLightU, SurfaceSettings.DefaultLightV), () => LightMoved);
     }
 
     // ── What the view shows ───────────────────────────────────────────────────
@@ -258,19 +269,149 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
         set { if (Set(ref _simulateFormat, value)) ReloadAll(); }
     }
 
-    /// <summary>Draw the frame three by three, to check the seams.</summary>
+    /// <summary>
+    /// Draw the texture on a face three tiles across and down, with the file's wrapping and scroll. Until
+    /// the user chooses, this follows the file: on when it says how the texture wraps or scrolls.
+    /// </summary>
     public bool Tile
     {
-        get => _tile;
-        set => Set(ref _tile, value);
+        get => _tile ?? (_document.Model is { } model && SaysHowItTiles(model.Render));
+        set
+        {
+            if (value == Tile) return;
+            _tile = value;
+            Raise();
+        }
     }
+
+    /// <summary>Whether a file sets a wrap or scroll key, which only shows on more than one tile.</summary>
+    internal static bool SaysHowItTiles(Cairn.Atx.Model.AtxRender render) =>
+        render.WrapU is not null || render.WrapV is not null || render.ScrollU is not null || render.ScrollV is not null;
 
     /// <summary>Show the alpha channel as grey instead of the colour.</summary>
     public bool ShowAlphaOnly
     {
         get => _alphaOnly;
-        set { if (Set(ref _alphaOnly, value)) ReloadAll(); }
+        set { if (Set(ref _alphaOnly, value)) { ReloadAll(); RaiseSurface(); } }
     }
+
+    // ── The surface: [render] and the maps ────────────────────────────────────
+
+    /// <summary>
+    /// How the texture is drawn now. The transparency view shows the channel itself, so there only the
+    /// wrapping counts.
+    /// </summary>
+    public SurfaceSettings SurfaceSettings
+    {
+        get
+        {
+            if (_document.Model is not { } model) return new SurfaceSettings();
+            var settings = SurfaceSettings.FromModel(model, _scrollSeconds) with
+            {
+                Light = _light / 100,
+                LightU = _lightU,
+                LightV = _lightV,
+            };
+            return _alphaOnly ? new SurfaceSettings(settings.WrapU, settings.WrapV) : settings;
+        }
+    }
+
+    /// <summary>The images to draw the frame with; none in the transparency view.</summary>
+    public SurfaceMaps Maps => _alphaOnly ? SurfaceMaps.None : _showDetail ? _maps : _maps with { Detail = null };
+
+    /// <summary>True when the file asks for a detail texture that can show, so the switch for it is there.</summary>
+    public bool HasDetail => _mapNames.Detail is not null;
+
+    /// <summary>Draw the detail texture, which the game only shows up close.</summary>
+    public bool ShowDetail
+    {
+        get => _showDetail;
+        set { if (Set(ref _showDetail, value)) Raise(nameof(Maps)); }
+    }
+
+    /// <summary>True when the picture has bumps or highlights, so that it matters where the light is.</summary>
+    public bool HasLamp => SurfacePixels.NeedsLamp(SurfaceSettings, Maps);
+
+    /// <summary>True when the light can be put back where it was at first.</summary>
+    public bool LightMoved => _lightU != SurfaceSettings.DefaultLightU || _lightV != SurfaceSettings.DefaultLightV;
+
+    /// <summary>True when that would show.</summary>
+    public bool CanResetLight => HasLamp && LightMoved;
+
+    /// <summary>Hangs the light over another place of the picture, 0 to 1 from its left and top edge.</summary>
+    public void MoveLight(double u, double v)
+    {
+        (u, v) = (Math.Clamp(u, 0, 1), Math.Clamp(v, 0, 1));
+        if (u == _lightU && v == _lightV) return;
+        (_lightU, _lightV) = (u, v);
+        RaiseAll(nameof(SurfaceSettings), nameof(LightMoved), nameof(CanResetLight), nameof(LightHint));
+        ResetLightCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>What the light does to the picture, and what of the file the picture leaves out.</summary>
+    public string LightTooltip => "How bright the surface is. 100 % shows the texture's own colours; less darkens it as a dark "
+        + "place in a level does. A glow map is as bright in the dark."
+        + (HasLamp ? "\nDrag on the picture to move the light over the bumps and highlights. On a picture larger than the "
+            + "pane, drag with the right mouse button." : string.Empty)
+        + (_document.Model?.Height is { IsUsed: true, EffectiveScale: > 0 }
+            ? "\nThe height map is not drawn: its depth only shows when a surface is seen at an angle." : string.Empty);
+
+    private void RaiseSurface() => RaiseAll(
+        nameof(SurfaceSettings), nameof(Maps), nameof(HasLamp), nameof(CanResetLight), nameof(LightHint), nameof(LightTooltip));
+
+    /// <summary>The light on the surface in percent; 100 shows the texture's own colours.</summary>
+    public double Light
+    {
+        get => _light;
+        set
+        {
+            if (!Set(ref _light, Math.Round(Math.Clamp(value, 0, 100)))) return;
+            RaiseAll(nameof(LightText), nameof(LightHint), nameof(SurfaceSettings));
+        }
+    }
+
+    /// <summary>The light as "40 %".</summary>
+    public string LightText => _light.ToString("0", CultureInfo.CurrentCulture) + " %";
+
+    /// <summary>What self-illumination does at this light, or else that the light can be moved; empty for neither.</summary>
+    public string LightHint
+    {
+        get
+        {
+            double least = (_document.Model?.Render.EffectiveSelfIllumination ?? 0) * 100;
+            if (least <= 0) return HasLamp && !LightMoved ? "Drag the picture to move the light." : string.Empty;
+            string percent = least.ToString("0.#", CultureInfo.CurrentCulture) + " %";
+            return _light < least
+                ? $"Self-illumination keeps it at {percent}."
+                : $"Below {percent} light, self-illumination shows.";
+        }
+    }
+
+    /// <summary>True when the file scrolls the texture.</summary>
+    public bool Scrolls => FrameCount > 0 && _document.Model?.Render.Scrolls == true;
+
+    /// <summary>What the scroll adds to the horizontal texture coordinate now, in tiles.</summary>
+    public double ScrollOffsetU =>
+        SurfacePixels.ScrollOffset(_scrollSeconds, _document.Model?.Render.EffectiveScrollU ?? 0);
+
+    /// <summary>What the scroll adds to the vertical texture coordinate now, in tiles.</summary>
+    public double ScrollOffsetV =>
+        SurfacePixels.ScrollOffset(_scrollSeconds, _document.Model?.Render.EffectiveScrollV ?? 0);
+
+    /// <summary>True when the surface itself changes with time: the texture scrolls or its glow pulses.</summary>
+    private bool SurfaceMoves => Scrolls || (FrameCount > 0 && _document.Model?.Glow.Pulses == true);
+
+    /// <summary>The time the scroll and the pulse of the glow go by.</summary>
+    private void SetScrollSeconds(double seconds)
+    {
+        if (seconds == _scrollSeconds) return;
+        _scrollSeconds = seconds;
+        Raise(nameof(ScrollOffsetU));
+        if (_document.Model?.Glow.Pulses == true) Raise(nameof(SurfaceSettings));
+    }
+
+    /// <summary>True when time changes the picture: the frames advance by themselves, or the surface moves.</summary>
+    private bool Moves => (FrameCount > 1 && EffectiveMode != AtxAnimationMode.Static) || SurfaceMoves;
 
     /// <summary>Zoom in percent; 0 fits the frame to the pane.</summary>
     public double Zoom
@@ -296,19 +437,45 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
 
     // ── Commands ──────────────────────────────────────────────────────────────
 
+    public RelayCommand RestartCommand { get; }
     public RelayCommand FirstCommand { get; }
     public RelayCommand PreviousCommand { get; }
     public RelayCommand PlayPauseCommand { get; }
     public RelayCommand NextCommand { get; }
     public RelayCommand LastCommand { get; }
     public RelayCommand ForceLoopCommand { get; }
+    public RelayCommand ResetLightCommand { get; }
 
-    /// <summary>Starts playback, forcing a loop first when the file would never animate.</summary>
+    /// <summary>Starts playback of the frames, the scroll and the glow. Does nothing when none of them moves.</summary>
     public void Play()
     {
-        if (FrameCount < 2) return;
+        if (!Moves) return;
         _playback.Play();
-        IsPlaying = _playback.Playing && EffectiveMode != AtxAnimationMode.Static;
+        IsPlaying = true;
+    }
+
+    /// <summary>
+    /// Starts over as when a level loads: from the first frame, or another random one, with the texture
+    /// where it was before it scrolled, its glow at the start of a pulse, and playing when the file says so.
+    /// </summary>
+    private void Restart()
+    {
+        if (FrameCount == 0) return;
+        _playback.Reset();
+        bool framesPlay = _playback.Playing && FrameCount > 1;
+        if (!framesPlay) _playback.Pause();
+        SetScrollSeconds(0);
+        CurrentIndex = _playback.CurrentFrame;
+        ShowCurrent();
+        IsPlaying = framesPlay || SurfaceMoves;
+    }
+
+    /// <summary>Self-test hook: takes random frames from <paramref name="random"/> and starts over.</summary>
+    internal void UseRandom(Random random)
+    {
+        _random = random;
+        _playback = new AtxPlayback(_playback.Spec, random);
+        Restart();
     }
 
     /// <summary>Stops playback where it is.</summary>
@@ -396,8 +563,9 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
         // A long stall (a modal dialog, a slow save) must not fast-forward the animation.
         if (deltaSeconds > 0.25) deltaSeconds = 0.25;
 
+        if (SurfaceMoves) SetScrollSeconds(_scrollSeconds + (deltaSeconds * _speed));
         bool changed = _playback.Advance(deltaSeconds * _speed);
-        if (!_playback.Playing && _isPlaying) IsPlaying = false; // Play Once reached the end.
+        if (!_playback.Playing && _isPlaying && !SurfaceMoves) IsPlaying = false; // Play Once reached the end.
         if (!changed) return false;
 
         CurrentIndex = _playback.CurrentFrame;
@@ -460,11 +628,14 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
 
         SelectedIndex = _document.Frames.PrimarySelectedIndex;
         RebuildPlayback(preserveFrame: true);
+        if (_isPlaying && !Moves) Pause();
         RequestLoads();
+        RequestMaps();
         ShowCurrent();
         RefreshCommands();
         RaiseAll(nameof(ShowStaticNotice), nameof(StaticNoticeText), nameof(StaticNoticeDetail),
-            nameof(EffectiveMode));
+            nameof(EffectiveMode), nameof(Tile), nameof(ScrollOffsetU));
+        RaiseSurface();
     }
 
     /// <summary>The frames list changed its selection: the design says the preview pauses on it.</summary>
@@ -491,7 +662,51 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
         _signature = string.Empty;
         CancelLoads();
         RequestLoads();
+        _mapNames = SurfaceMapNames.Of(null);
+        RequestMaps();
         ShowCurrent();
+    }
+
+    /// <summary>
+    /// Fetches the detail texture and the maps the file asks for when they are others than before. An old one
+    /// stays until the new one is there, unless the file no longer has any.
+    /// </summary>
+    private void RequestMaps()
+    {
+        var names = SurfaceMapNames.Of(_document.Model);
+        if (names == _mapNames) return;
+        _mapNames = names;
+        Raise(nameof(HasDetail));
+        int request = ++_mapsRequest;
+        SetMaps(new SurfaceMaps(
+            names.Detail is null ? null : _maps.Detail, names.Normal is null ? null : _maps.Normal,
+            names.Glow is null ? null : _maps.Glow, names.Specular is null ? null : _maps.Specular));
+        if (names != SurfaceMapNames.Of(null)) _ = LoadMapsAsync(names, request);
+    }
+
+    /// <summary>Counts the requests, so that only the answer to the newest one is used.</summary>
+    private int _mapsRequest;
+
+    private async Task LoadMapsAsync(SurfaceMapNames names, int request)
+    {
+        try
+        {
+            var maps = await _document.Shell.Compositor
+                .GetMapsAsync(_document.Resolver, names, CancellationToken.None).ConfigureAwait(true);
+            if (!_disposed && request == _mapsRequest) SetMaps(maps);
+        }
+        catch (Exception ex) when (ex is IOException or OutOfMemoryException or ImageDecodeException)
+        {
+            // Without its maps the texture still shows, as in the game.
+            ErrorLog.Write("texture maps", ex);
+        }
+    }
+
+    private void SetMaps(SurfaceMaps maps)
+    {
+        if (maps == _maps) return;
+        _maps = maps;
+        RaiseSurface();
     }
 
     internal static EngineFormat ResolveEffectiveFormat(Cairn.Atx.Model.AtxModel? model)
@@ -537,7 +752,8 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
     private void RebuildPlayback(bool preserveFrame)
     {
         var model = _document.Model;
-        int keep = preserveFrame ? _playback.CurrentFrame : 0;
+        // With no frames before, this is the file being loaded, and a random start picks its frame.
+        int keep = preserveFrame && _playback.FrameCount > 0 ? _playback.CurrentFrame : -1;
         bool wasPlaying = _isPlaying;
 
         PlaybackSpec spec;
@@ -550,7 +766,7 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
             spec = PlaybackSpec.FromModel(model);
             if (_modeOverride == PreviewModeOverride.ForceLoop)
             {
-                spec = spec with { Mode = AtxAnimationMode.Loop, InitiallyOn = true };
+                spec = spec with { Mode = AtxAnimationMode.Loop, InitiallyOn = true, RandomStart = false };
             }
         }
 
@@ -564,12 +780,18 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _playback = new AtxPlayback(spec);
+        _playback = new AtxPlayback(spec, _random);
         _playback.Pause();
-        if (keep > 0 && keep < spec.FrameCount) _playback.SetFrame(keep);
+        if (keep >= 0 && keep < spec.FrameCount)
+        {
+            // A ping-pong also needs the direction that belongs to the frame, not that of the start it
+            // was built with; its timeline begins with every frame in order.
+            if (spec.Mode == AtxAnimationMode.PingPong) _playback.Seek(_playback.TimelineOffsets[keep]);
+            else _playback.SetFrame(keep);
+        }
         CurrentIndex = spec.FrameCount == 0 ? -1 : _playback.CurrentFrame;
 
-        if (wasPlaying && spec.FrameCount > 1 && spec.Mode != AtxAnimationMode.Static) Play();
+        if (wasPlaying && Moves) Play();
         else IsPlaying = false;
 
         Raise(nameof(EffectiveMode));
@@ -582,12 +804,13 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
     /// every freshly built spec different.
     /// </summary>
     private static bool SameSpec(PlaybackSpec a, PlaybackSpec b) =>
-        a.Mode == b.Mode && a.InitiallyOn == b.InitiallyOn
+        a.Mode == b.Mode && a.InitiallyOn == b.InitiallyOn && a.RandomStart == b.RandomStart
         && a.BaseFrameTimeMs == b.BaseFrameTimeMs
         && a.FrameTimeOverridesMs.SequenceEqual(b.FrameTimeOverridesMs);
 
     private void RefreshCommands()
     {
+        RestartCommand.RaiseCanExecuteChanged();
         FirstCommand.RaiseCanExecuteChanged();
         PreviousCommand.RaiseCanExecuteChanged();
         PlayPauseCommand.RaiseCanExecuteChanged();
@@ -758,5 +981,6 @@ public sealed class PreviewViewModel : ObservableObject, IDisposable
         _loads.Cancel();
         _loads.Dispose();
         _composites = [];
+        _maps = SurfaceMaps.None;
     }
 }

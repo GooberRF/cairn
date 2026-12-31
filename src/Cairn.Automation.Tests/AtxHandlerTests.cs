@@ -102,7 +102,7 @@ public sealed class AtxHandlerTests : IDisposable
     public void The_samples_give_the_linters_findings()
     {
         string[] samples = Directory.GetFiles(Samples.File("atx"), "*.atx");
-        Assert.Equal(2, samples.Length);
+        Assert.Equal(4, samples.Length);
         foreach (string path in samples)
         {
             var run = CheckAlone(path);
@@ -110,6 +110,8 @@ public sealed class AtxHandlerTests : IDisposable
             Assert.Equal(Direct(path), Listed(run.Json));
         }
         Assert.Empty(CheckAlone(Samples.File("atx", "hazard_strip.atx"), "--min-severity", "warning").Json["findings"]!.AsArray());
+        Assert.Empty(CheckAlone(Samples.File("atx", "hazard_flicker.atx")).Json["findings"]!.AsArray());
+        Assert.Empty(CheckAlone(Samples.File("atx", "lamp_panel.atx")).Json["findings"]!.AsArray());
         // what the broken sample says of itself
         string[] codes = [.. CheckAlone(Samples.File("atx", "broken_example.atx")).Json["findings"]!.AsArray().Select(f => f!["code"]!.ToString()).Distinct()];
         Assert.All((string[])["ATX004", "ATX005", "ATX006", "ATX010", "ATX011", "ATX020", "ATX021", "ATX022", "ATX023", "ATX026", "ATX027", "ATX030", "ATX037"], c => Assert.Contains(c, codes));
@@ -122,6 +124,7 @@ public sealed class AtxHandlerTests : IDisposable
         { "ATX003", "[[frame]]\nframe_time = 80\n" },
         { "ATX007", "header = 3\n[[frame]]\nfile = \"a.tga\"\n" },
         { "ATX007", "frame = [1, 2]\n" },
+        { "ATX008", "[[frame]]\nfile = \"test.tga\"\n" },
         { "ATX024", "[other]\na = 1\n[[frame]]\nfile = \"a.tga\"\n" },
         { "ATX028", "[[frame]]\nfile = \"a.txt\"\n" },
         { "ATX031", "[header]\nanimation_mode = 2\n[[frame]]\nfile = \"a.tga\"\n" },
@@ -129,6 +132,22 @@ public sealed class AtxHandlerTests : IDisposable
         { "ATX034", "[header]\nmaterial = \"metal\"\n[[frame]]\nfile = \"a.tga\"\nmaterial = \"metal\"\n" },
         { "ATX012", "[header]\nalpha_mask = \"m.tga\"\n[[frame]]\nfile = \"a.tga\"\n" },
         { "ATX036", "[header]\nformat = \"1555\"\nalpha_mask = \"m.tga\"\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX017", "[detail]\ntexture = \"n.tga\"\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX038", "[header]\nrandom_start = true\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX039", "[render]\nfilter = \"default\"\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX040", "[render]\nscroll_u = 1000\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX041", "[render]\nscroll_u = inf\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX042", "[render]\nwrap_u = \"clmp\"\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX043", "[detail]\nscale = 4\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX018", "[normal]\ntexture = \"n.tga\"\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX019", "[glow]\ntexture = \"test.tga\"\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX044", "[height]\nscale = 0.05\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX045", "[render]\ncolor = \"#FF8000\"\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX053", "[glow]\ntexture = \"g.tga\"\npulse_color = \"FF8000\"\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX054", "[height]\ntexture = \"h.tga\"\nscale = 0.2\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX055", "[specular]\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX050", "[render]\nwrap_u = \"clamp\"\nscroll_u = 1\n[[frame]]\nfile = \"a.tga\"\n" },
+        { "ATX052", "[render]\nscroll_u = 1\n[detail]\ntexture = \"n.tga\"\nscale = 1.5\n[[frame]]\nfile = \"a.tga\"\n" },
     };
 
     [Theory]
@@ -201,6 +220,68 @@ public sealed class AtxHandlerTests : IDisposable
     }
 
     [Fact]
+    public void Inspect_shows_the_render_and_detail_settings_a_file_has()
+    {
+        string path = Samples.File("atx", "hazard_flicker.atx");
+        JsonObject Details(string file, string detail = "normal") => _bench.Run("inspect", file, "--detail", detail, "--json").Json["details"]!.AsObject();
+
+        var brief = Details(path, "brief");
+        Assert.Equal(("Random", 360), (brief["animationMode"]!.ToString(), brief["allFramesMs"]!.GetValue<int>()));
+        Assert.Null(brief["cycleMs"]);
+        var normal = Details(path);
+        Assert.True(normal["randomStart"]!.GetValue<bool>());
+        Assert.Equal("""{"wrapU":"repeat","wrapV":"repeat","filter":"nearest","scrollU":0.25,"scrollV":0,"selfIllumination":0.5,"alphaTest":0.5,"color":"FFFFFF"}""", normal["render"]!.ToJsonString());
+        Assert.Equal("""{"enabled":true,"texture":"hazard_strip_mask.tga","scale":4,"strength":0.5}""", normal["detail"]!.ToJsonString());
+        Assert.Equal(64, Details(path, "full")["detail"]!["image"]!["width"]!.GetValue<int>());
+
+        var dropped = Details(Texture("[detail]\ntexture = \"x.atx\"\n[[frame]]\nfile = \"a.tga\"\n"));
+        Assert.Equal("""{"enabled":true,"ignored":true}""", dropped["detail"]!.ToJsonString());
+        Assert.Equal(["a.tga"], dropped["references"]!.AsArray().Select(r => r!.ToString()));
+        Assert.Equal(["a.tga", "n.tga"], Details(Texture("[detail]\ntexture = \"n.tga\"\n[[frame]]\nfile = \"a.tga\"\n"))["references"]!.AsArray().Select(r => r!.ToString()));
+
+        // a file without them looks as it always has
+        var older = Details(Samples.File("atx", "hazard_strip.atx"));
+        Assert.All((string[])["randomStart", "render", "normal", "glow", "specular", "height", "detail", "allFramesMs"], k => Assert.False(older.ContainsKey(k)));
+    }
+
+    [Fact]
+    public void Inspect_shows_the_maps_a_file_has()
+    {
+        JsonObject Details(string file, string detail = "normal") => _bench.Run("inspect", file, "--detail", detail, "--json").Json["details"]!.AsObject();
+
+        var lamp = Details(Samples.File("atx", "lamp_panel.atx"));
+        Assert.Equal("DCE6FF", lamp["render"]!["color"]!.ToString());
+        Assert.Equal("""{"enabled":true,"texture":"lamp_panel_n.tga","strength":1.2}""", lamp["normal"]!.ToJsonString());
+        Assert.Equal("""{"enabled":true,"texture":"lamp_panel_g.tga","strength":1,"color":"FF7A1E","pulseSpeed":0.5,"pulseColor":"401004"}""", lamp["glow"]!.ToJsonString());
+        Assert.Equal("""{"enabled":true,"texture":"lamp_panel_s.tga","strength":0.6,"gloss":32}""", lamp["specular"]!.ToJsonString());
+        Assert.Equal("""{"enabled":true,"texture":"lamp_panel_h.tga","scale":0.03}""", lamp["height"]!.ToJsonString());
+        Assert.Equal(["lamp_panel_c.tga", "lamp_panel_n.tga", "lamp_panel_g.tga", "lamp_panel_s.tga", "lamp_panel_h.tga"], lamp["references"]!.AsArray().Select(r => r!.ToString()));
+        var full = Details(Samples.File("atx", "lamp_panel.atx"), "full");
+        Assert.All((string[])["normal", "glow", "specular", "height"], s => Assert.True(full[s]!["image"]!["width"]!.GetValue<int>() > 0));
+
+        // highlights need no image, and the others are nothing without one
+        var even = Details(Texture("[normal]\nenabled = false\n[glow]\nstrength = 2\n[specular]\n[[frame]]\nfile = \"a.tga\"\n"));
+        Assert.Equal("""{"enabled":false}""", even["normal"]!.ToJsonString());
+        Assert.Equal("""{"enabled":true,"ignored":true}""", even["glow"]!.ToJsonString());
+        Assert.Equal("""{"enabled":true,"strength":1,"gloss":20}""", even["specular"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void The_new_sections_can_be_written_and_repaired()
+    {
+        string path = Texture("[[frame]]\r\nfile = \"a.tga\"\r\n");
+        var written = _bench.Run("write", path, "--force", "--edits", """[{"start":1,"count":0,"lines":["[render]","scroll_u = 500","glow = 1","","[detail]","texture = \"n.tga\"","enabled = true",""]}]""");
+        Assert.True(written.ExitCode == ExitCodes.Success, written.Error);
+        foreach (string code in (string[])["ATX040", "ATX039"])
+        {
+            var finding = _bench.Findings(path).Single(f => f["code"]!.ToString() == code);
+            var fix = _bench.Run("fix", path, "--force", "--fix", finding["id"]!.ToString());
+            Assert.True(fix.ExitCode == ExitCodes.Success, fix.Error);
+        }
+        Assert.Equal("[render]\r\nscroll_u = 100\r\nglow = 1\r\n\r\n[detail]\r\ntexture = \"n.tga\"\r\n\r\n[[frame]]\r\nfile = \"a.tga\"\r\n", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void A_hostile_file_ends_in_findings_or_a_clean_error()
     {
         byte[] sample = Samples.Read("atx", "hazard_strip.atx");
@@ -238,7 +319,8 @@ public sealed class AtxHandlerTests : IDisposable
     public void Output_is_the_same_under_english_and_german()
     {
         string path = Samples.File("atx", "broken_example.atx");
-        string[][] calls = [["check", path], ["check", path, "--json"], ["inspect", path, "--detail", "full"], ["read", path], ["rules", "ATX"]];
+        string[][] calls = [["check", path], ["check", path, "--json"], ["inspect", path, "--detail", "full"], ["read", path], ["rules", "ATX"],
+            ["inspect", Samples.File("atx", "hazard_flicker.atx"), "--json"], ["schema", "atx"], ["schema", "atx", "--json"]];
         var before = CultureInfo.CurrentCulture;
         try
         {
